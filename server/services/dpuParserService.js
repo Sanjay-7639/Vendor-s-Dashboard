@@ -537,8 +537,8 @@ function parseEip(content) {
     const tokens = line.split(/\s+/).filter(t => t.length > 0);
     if (tokens.length >= 3) {
       const vendorUserId = sanitizeText(tokens[0]);
-      // Minimum vendor ID length guard: single-char tokens are almost always noise
-      if (!vendorUserId || vendorUserId.length < 2) continue;
+      // Minimum vendor ID length guard: 1–2 char tokens are almost always binary noise
+      if (!vendorUserId || vendorUserId.length < 3) continue;
       let dateStr = null, shift = 'MORNING', quantity = 0, fat = 0, snf = 8.5, rate = null, amount = null;
       const numbers = [];
       tokens.slice(1).forEach(t => {
@@ -582,7 +582,9 @@ function detectAndParse(fileContent, fileName = '', mimeType = '') {
       const eipRes = parseEip(typeof fileContent === 'string' ? fileContent.trim() : '');
       if (eipRes.length > 0) return { parserUsed: 'EIP', records: eipRes };
     }
-    // If EIP-specific parse found nothing, fall through to generic parsers below
+    // .eip is a proprietary DPU binary format — if the EIP-specific strategies found nothing,
+    // do NOT fall through to generic TXT/CSV parsers which would extract garbage from binary noise.
+    return { parserUsed: 'EIP-Unknown', records: [] };
   }
 
   // Excel check
