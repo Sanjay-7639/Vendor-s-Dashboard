@@ -1,0 +1,45 @@
+# Dependencies
+node_modules/
+.pnpm-store/
+
+# Environment variables
+.env
+.env.local
+.env.development.local
+.env.test.local
+.env.production.local
+
+# Databases & SQLite
+*.db
+*.db-journal
+milkvendor.db
+
+# Logs
+logs
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+
+# Build outputs
+dist/
+build/
+.next/
+
+# IDE & OS
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+
+# Java / Maven build artifacts
+mcu-service/target/
+*.class
+*.jar
+*.war
+
+# Test output & scratch files
+server/err*.txt
+server/out*.txt
+server/prisma_err.txt
+server/server_start.log

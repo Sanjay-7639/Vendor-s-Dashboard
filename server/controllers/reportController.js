@@ -1,0 +1,249 @@
+const prisma = require('../utils/prisma');
+
+// ── Helper: build date range ──────────────────────────────────────────────
+const dateRange = (start, end) => ({ gte: new Date(start), lte: new Date(end) });
+
+// ── Helper: enforce vendor scope ──────────────────────────────────────────
+const scopedWhere = (req, extra = {}) => {
+  const where = { ...extra };
+  if (req.vendorId) where.vendorId = req.vendorId;
+  return where;
+};
+
+// ── Shift Report ──────────────────────────────────────────────────────────
+const getShiftReport = async (req, res) => {
+  const { date, shift } = req.query;
+  if (!date || !shift) return res.status(400).json({ message: 'date and shift are required' });
+  try {
+    const start = new Date(date);
+    const end   = new Date(date); end.setDate(end.getDate() + 1);
+    const records = await prisma.dailyRecord.findMany({
+      where: scopedWhere(req, { shift, date: { gte: start, lt: end } }),
+      include: { vendor: { select: { name: true, userId: true, route: { select: { name: true } } } } },
+      orderBy: { date: 'asc' },
+    });
+    const summary = { totalQuantity: 0, totalEarnings: 0, count: records.length };
+    records.forEach(r => { summary.totalQuantity += r.quantity; summary.totalEarnings += r.totalPrice; });
+    res.json({ date, shift, records, summary });
+  } catch (error) {
+    res.status(500).json({ message: 'Error generating shift report', error: error.message });
+  }
+};
+
+// ── Daily Report ──────────────────────────────────────────────────────────
+const getDailyReport = async (req, res) => {
+  const { date } = req.query;
+  if (!date) return res.status(400).json({ message: 'date is required' });
+  try {
+    const start = new Date(date);
+    const end   = new Date(date); end.setDate(end.getDate() + 1);
+    const records = await prisma.dailyRecord.findMany({
+      where: scopedWhere(req, { date: { gte: start, lt: end } }),
+      include: { vendor: { select: { name: true, userId: true } } },
+      orderBy: [{ shift: 'asc' }, { date: 'asc' }],
+    });
+    const summary = { morning: { qty: 0, earn: 0, count: 0 }, evening: { qty: 0, earn: 0, count: 0 }, total: { qty: 0, earn: 0, count: 0 } };
+    records.forEach(r => {
+      const s = r.shift?.toLowerCase() === 'evening' ? 'evening' : 'morning';
+      summary[s].qty   += r.quantity; summary[s].earn  += r.totalPrice; summary[s].count++;
+      summary.total.qty  += r.quantity; summary.total.earn  += r.totalPrice; summary.total.count++;
+    });
+    res.json({ date, records, summary });
+  } catch (error) {
+    res.status(500).json({ message: 'Error generating daily report', error: error.message });
+  }
+};
+
+// ── Weekly Report ─────────────────────────────────────────────────────────
+const getWeeklyReport = async (req, res) => {
+  const { startDate } = req.query;
+  if (!startDate) return res.status(400).json({ message: 'startDate is required' });
+  try {
+    const start = new Date(startDate);
+    const end   = new Date(startDate); end.setDate(end.getDate() + 7);
+    const records = await prisma.dailyRecord.findMany({
+      where: scopedWhere(req, { date: { gte: start, lt: end } }),
+      include: { vendor: { select: { name: true, userId: true } } },
+      orderBy: { date: 'asc' },
+    });
+    // Group by day
+    const byDay = {};
+    records.forEach(r => {
+      const day = new Date(r.date).toISOString().split('T')[0];
+      if (!byDay[day]) byDay[day] = { quantity: 0, earnings: 0, count: 0, records: [] };
+      byDay[day].quantity  += r.quantity;
+      byDay[day].earnings  += r.totalPrice;
+      byDay[day].count++;
+      byDay[day].records.push(r);
+    });
+    const totalQty  = records.reduce((a, r) => a + r.quantity,   0);
+    const totalEarn = records.reduce((a, r) => a + r.totalPrice, 0);
+    res.json({ startDate, endDate: end.toISOString().split('T')[0], byDay, totalQty, totalEarn, count: records.length });
+  } catch (error) {
+    res.status(500).json({ message: 'Error generating weekly report', error: error.message });
+  }
+};
+
+// ── 10-Day Report ─────────────────────────────────────────────────────────
+const get10DayReport = async (req, res) => {
+  const { startDate } = req.query;
+  if (!startDate) return res.status(400).json({ message: 'startDate is required' });
+  try {
+    const start = new Date(startDate);
+    const end   = new Date(startDate); end.setDate(end.getDate() + 10);
+    const records = await prisma.dailyRecord.findMany({
+      where: scopedWhere(req, { date: { gte: start, lt: end } }),
+      include: { vendor: { select: { name: true, userId: true } } },
+      orderBy: { date: 'asc' },
+    });
+    const totalQty  = records.reduce((a, r) => a + r.quantity,   0);
+    const totalEarn = records.reduce((a, r) => a + r.totalPrice, 0);
+    res.json({ startDate, endDate: end.toISOString().split('T')[0], records, totalQty, totalEarn });
+  } catch (error) {
+    res.status(500).json({ message: 'Error generating 10-day report', error: error.message });
+  }
+};
+
+// ── Monthly Report ────────────────────────────────────────────────────────
+const getMonthlyReport = async (req, res) => {
+  const { year, month } = req.query;
+  if (!year || !month) return res.status(400).json({ message: 'year and month are required' });
+  try {
+    const start = new Date(year, month - 1, 1);
+    const end   = new Date(year, month, 1);
+    const records = await prisma.dailyRecord.findMany({
+      where: scopedWhere(req, { date: { gte: start, lt: end } }),
+      include: { vendor: { select: { name: true, userId: true } } },
+      orderBy: { date: 'asc' },
+    });
+    const totalQty  = records.reduce((a, r) => a + r.quantity,   0);
+    const totalEarn = records.reduce((a, r) => a + r.totalPrice, 0);
+    res.json({ year, month, records, totalQty, totalEarn, count: records.length });
+  } catch (error) {
+    res.status(500).json({ message: 'Error generating monthly report', error: error.message });
+  }
+};
+
+// ── Vendor Report ─────────────────────────────────────────────────────────
+const getVendorReport = async (req, res) => {
+  const { id } = req.params;
+  const { startDate, endDate } = req.query;
+  // Vendor can only view their own
+  if (req.user.role === 'VENDOR' && id !== req.user.id) {
+    return res.status(403).json({ message: 'Forbidden' });
+  }
+  try {
+    const where = { vendorId: id };
+    if (startDate && endDate) where.date = dateRange(startDate, endDate);
+    const records = await prisma.dailyRecord.findMany({
+      where,
+      orderBy: { date: 'desc' },
+    });
+    const vendor = await prisma.user.findUnique({ where: { id }, select: { name: true, userId: true, route: true } });
+    const totalQty  = records.reduce((a, r) => a + r.quantity,   0);
+    const totalEarn = records.reduce((a, r) => a + r.totalPrice, 0);
+    res.json({ vendor, records, totalQty, totalEarn });
+  } catch (error) {
+    res.status(500).json({ message: 'Error generating vendor report', error: error.message });
+  }
+};
+
+// ── Payment Report ────────────────────────────────────────────────────────
+const getPaymentReport = async (req, res) => {
+  const { startDate, endDate } = req.query;
+  try {
+    const where = scopedWhere(req);
+    if (startDate && endDate) where.date = dateRange(startDate, endDate);
+    const records = await prisma.dailyRecord.findMany({
+      where,
+      include: { vendor: { select: { name: true, userId: true } } },
+    });
+    // Group by vendor
+    const byVendor = {};
+    records.forEach(r => {
+      const key = r.vendorId;
+      if (!byVendor[key]) byVendor[key] = { vendor: r.vendor, quantity: 0, totalPayment: 0, records: [] };
+      byVendor[key].quantity     += r.quantity;
+      byVendor[key].totalPayment += r.totalPrice;
+      byVendor[key].records.push(r);
+    });
+    res.json(Object.values(byVendor));
+  } catch (error) {
+    res.status(500).json({ message: 'Error generating payment report', error: error.message });
+  }
+};
+
+// ── Collection Report ─────────────────────────────────────────────────────
+const getCollectionReport = async (req, res) => {
+  const { startDate, endDate } = req.query;
+  try {
+    const where = scopedWhere(req);
+    if (startDate && endDate) where.date = dateRange(startDate, endDate);
+    const records = await prisma.dailyRecord.findMany({
+      where,
+      include: { vendor: { select: { name: true, userId: true, routeId: true, route: { select: { name: true } } } } },
+    });
+    // Group by route
+    const byRoute = {};
+    records.forEach(r => {
+      const routeName = r.vendor?.route?.name || 'Unassigned';
+      if (!byRoute[routeName]) byRoute[routeName] = { route: routeName, quantity: 0, earnings: 0, vendors: new Set() };
+      byRoute[routeName].quantity += r.quantity;
+      byRoute[routeName].earnings += r.totalPrice;
+      byRoute[routeName].vendors.add(r.vendorId);
+    });
+    const result = Object.values(byRoute).map(r => ({ ...r, vendorCount: r.vendors.size, vendors: undefined }));
+    res.json(result);
+  } catch (error) {
+    res.status(500).json({ message: 'Error generating collection report', error: error.message });
+  }
+};
+
+// ── Outstanding Report (vendors with no recent payment records) ───────────
+const getOutstandingReport = async (req, res) => {
+  try {
+    const vendors = await prisma.user.findMany({
+      where: { role: 'VENDOR', isActive: true },
+      include: { records: { orderBy: { date: 'desc' }, take: 1 } },
+    });
+    const outstanding = vendors.map(v => ({
+      id:         v.id,
+      userId:     v.userId,
+      name:       v.name,
+      lastRecord: v.records[0]?.date || null,
+      totalDue:   0, // Placeholder — would integrate payment model
+    }));
+    res.json(outstanding);
+  } catch (error) {
+    res.status(500).json({ message: 'Error generating outstanding report', error: error.message });
+  }
+};
+
+// ── Ledger Report ─────────────────────────────────────────────────────────
+const getLedgerReport = async (req, res) => {
+  const { id } = req.params;
+  if (req.user.role === 'VENDOR' && id !== req.user.id) {
+    return res.status(403).json({ message: 'Forbidden' });
+  }
+  const { startDate, endDate } = req.query;
+  try {
+    const where = { vendorId: id };
+    if (startDate && endDate) where.date = dateRange(startDate, endDate);
+    const records = await prisma.dailyRecord.findMany({ where, orderBy: { date: 'asc' } });
+    const vendor  = await prisma.user.findUnique({ where: { id }, select: { name: true, userId: true } });
+    let runningTotal = 0;
+    const ledger = records.map(r => {
+      runningTotal += r.totalPrice;
+      return { ...r, runningTotal };
+    });
+    res.json({ vendor, ledger, grandTotal: runningTotal });
+  } catch (error) {
+    res.status(500).json({ message: 'Error generating ledger', error: error.message });
+  }
+};
+
+module.exports = {
+  getShiftReport, getDailyReport, getWeeklyReport, get10DayReport,
+  getMonthlyReport, getVendorReport, getPaymentReport,
+  getCollectionReport, getOutstandingReport, getLedgerReport,
+};
