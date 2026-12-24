@@ -3,16 +3,12 @@ import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { motion } from 'framer-motion';
 import {
-  Milk, Users, Navigation, Wallet, Radio, Calendar, Sunrise,
-  Plus, ArrowUpRight, TrendingUp, CheckCircle2, AlertCircle
+  Milk, Users, Navigation, Wallet, FileUp, Calendar, Sunrise,
+  Plus, ArrowUpRight, TrendingUp, MapPin
 } from 'lucide-react';
 import DashboardLayout from '../Layout/DashboardLayout';
 import useApi from '../../hooks/useApi';
 import { getDashboardSummary } from '../../services/recordService';
-import { createVendor } from '../../services/vendorService';
-import useToast from '../../hooks/useToast';
-import { Toast } from '../Common/ToastBanner';
-
 const fmtINR = (val) =>
   new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 2 }).format(Number(val) || 0);
 
@@ -25,37 +21,14 @@ const fadeUp = (delay = 0) => ({
 });
 
 export default function AdminDashboard() {
-  const { toast, showToast } = useToast();
   const { data: summary, loading, error, refetch: refetchSummary } = useApi(getDashboardSummary, []);
-
-  const [showAdd, setShowAdd] = useState(false);
-  const [form, setForm] = useState({ userId: '', name: '', password: '' });
-  const [saving, setSaving] = useState(false);
-
-  const handleAddVendor = async (e) => {
-    e.preventDefault();
-    if (saving) return;
-    setSaving(true);
-    try {
-      await createVendor({ ...form, role: 'VENDOR' });
-      showToast('Vendor created! Visit Vendors to assign route and bank details.');
-      setForm({ userId: '', name: '', password: '' });
-      setShowAdd(false);
-      refetchSummary();
-    } catch (err) {
-      showToast(err.response?.data?.message || 'Error creating vendor', 'error');
-    } finally {
-      setSaving(false);
-    }
-  };
 
   const today = summary?.today || {};
   const totals = summary?.totals || {};
   const settlement = summary?.settlementPeriod || {};
-  const lastMcu = summary?.lastMcuSync;
   const dailyTrend = summary?.dailyTrend || [];
   const routeSummary = summary?.routeSummary || [];
-  const recentRecords = summary?.recentRecords || [];
+
 
   const [days, setDays] = useState(7);
   const visibleDays = dailyTrend.slice(-days);
@@ -66,7 +39,6 @@ export default function AdminDashboard() {
 
   return (
     <DashboardLayout title="Admin Overview">
-      <Toast toast={toast} />
 
       {/* Top Action Bar */}
       <motion.div {...fadeUp(0)} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 12, marginBottom: 20 }}>
@@ -81,60 +53,18 @@ export default function AdminDashboard() {
 
         <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
           <Link
-            to="/admin/sync"
+            to="/mcu-import"
             style={{
               textDecoration: 'none', padding: '9px 15px', borderRadius: 10,
               background: '#f0fdf4', color: '#15803d', border: '1px solid #bbf7d0',
               fontSize: '0.82rem', fontWeight: 700, display: 'inline-flex', alignItems: 'center', gap: 6,
             }}
           >
-            <Radio size={15} /> Sync MCU
+            <FileUp size={15} /> Import file
           </Link>
-          <button
-            onClick={() => setShowAdd(!showAdd)}
-            className="btn-primary"
-            style={{ padding: '9px 16px', fontSize: '0.82rem' }}
-          >
-            <Plus size={15} /> {showAdd ? 'Cancel' : 'Add vendor'}
-          </button>
+          <Link className="btn-primary" to="/admin/vendors"><Plus size={15}/> Vendors</Link>
         </div>
       </motion.div>
-
-      {/* Add vendor Collapsible Form */}
-      {showAdd && (
-        <motion.form
-          initial={{ opacity: 0, y: -8 }} animate={{ opacity: 1, y: 0 }}
-          onSubmit={handleAddVendor}
-          style={{
-            background: '#f0fdf4', border: '1px solid #bbf7d0', borderRadius: 14,
-            padding: '16px 20px', marginBottom: 20,
-            display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 12, alignItems: 'flex-end',
-          }}
-        >
-          {[
-            ['userId', 'Vendor ID / Code', 'e.g. 102031'],
-            ['name', 'Vendor Name', 'Full Name'],
-            ['password', 'Initial Password', '••••••'],
-          ].map(([k, l, p]) => (
-            <div key={k}>
-              <label style={{ display: 'block', fontSize: '0.7rem', fontWeight: 700, color: '#15803d', textTransform: 'uppercase', marginBottom: 5 }}>
-                {l} *
-              </label>
-              <input
-                required
-                type={k === 'password' ? 'password' : 'text'}
-                placeholder={p}
-                value={form[k]}
-                onChange={(e) => setForm({ ...form, [k]: e.target.value })}
-                className="form-input"
-              />
-            </div>
-          ))}
-          <button type="submit" disabled={saving} className="btn-primary" style={{ height: 42 }}>
-            {saving ? 'Saving...' : 'Create Vendor'}
-          </button>
-        </motion.form>
-      )}
 
       {/* Primary KPI Grid */}
       <div className="dairy-metrics" style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 16, marginBottom: 16 }}>
@@ -158,7 +88,7 @@ export default function AdminDashboard() {
           iconComponent={Users}
           label="Active vendors"
           value={loading ? '—' : totals.activeVendors ?? 0}
-          sub={`${totals.vendors ?? 0} total • ${totals.routes ?? 0} routes • ${totals.supervisors ?? 0} supervisors`}
+          sub={`${totals.vendors ?? 0} registered vendors`}
           color="#3B82F6"
           delay={0.1}
         />
@@ -199,11 +129,11 @@ export default function AdminDashboard() {
           delay={0.2}
         />
         <StatCard
-          iconComponent={lastMcu?.lastSuccessfulSync ? CheckCircle2 : AlertCircle}
-          label="Last MCU sync"
-          value={loading ? '—' : (lastMcu?.lastSuccessfulSync ? new Date(lastMcu.lastSuccessfulSync).toLocaleDateString('en-IN', { day: '2-digit', month: 'short' }) : 'Not Synced')}
-          sub={lastMcu ? `${lastMcu.name} (${lastMcu.ipAddress}) • ${lastMcu.autoSyncEnabled ? 'Auto' : 'Manual'}` : 'No DPU device configured'}
-          color={lastMcu?.lastSuccessfulSync ? '#08785d' : '#64748b'}
+          iconComponent={MapPin}
+          label="Routes"
+          value={loading ? '—' : totals.routes ?? 0}
+          sub={`${totals.supervisors ?? 0} supervisors`}
+          color="#08785d"
           delay={0.22}
         />
       </div>
@@ -260,7 +190,7 @@ export default function AdminDashboard() {
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 14 }}>
             <h3 style={{ margin: 0, fontSize: '0.98rem', fontWeight: 800, color: '#0f172a' }}>Collections by route</h3>
             <Link to="/admin/routes" style={{ fontSize: '0.75rem', fontWeight: 700, color: '#08785d', textDecoration: 'none', display: 'inline-flex', alignItems: 'center', gap: 3 }}>
-              Routes <ArrowUpRight size={13} />
+              Centres <ArrowUpRight size={13} />
             </Link>
           </div>
           {routeSummary.length === 0 ? (
@@ -291,63 +221,9 @@ export default function AdminDashboard() {
         </motion.div>
       </div>
 
-      {/* Recent Collections Table */}
-      <motion.div {...fadeUp(0.28)} style={{ background: 'white', borderRadius: 16, border: '1px solid #e2e8f0', overflow: 'hidden' }}>
-        <div style={{ padding: '16px 20px', borderBottom: '1px solid #f1f5f9', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-          <div>
-            <h3 style={{ margin: 0, fontSize: '0.98rem', fontWeight: 800, color: '#0f172a' }}>Recent collections</h3>
-            <p style={{ margin: '2px 0 0', fontSize: '0.75rem', color: '#64748b' }}>Latest 8 milk intake entries across all routes</p>
-          </div>
-          <Link to="/supervisor/collection" style={{ fontSize: '0.78rem', fontWeight: 700, color: '#08785d', textDecoration: 'none', display: 'inline-flex', alignItems: 'center', gap: 4 }}>
-            View Full History <ArrowUpRight size={14} />
-          </Link>
-        </div>
-
-        <div className="data-table-wrap">
-          <table className="data-table">
-            <thead>
-              <tr>
-                {['Date', 'Vendor', 'Route', 'Shift', 'Quantity (L)', 'FAT / SNF', 'Amount (₹)'].map((h) => (
-                  <th key={h}>{h}</th>
-                ))}
-              </tr>
-            </thead>
-            <tbody>
-              {recentRecords.length === 0 ? (
-                <tr>
-                  <td colSpan="7" style={{ padding: 36, textAlign: 'center', color: '#94a3b8' }}>
-                    {loading ? 'Loading dashboard records...' : 'No collection records found.'}
-                  </td>
-                </tr>
-              ) : (
-                recentRecords.map((r) => (
-                  <tr key={r.id}>
-                    <td style={{ fontSize: '0.82rem', color: '#475569' }}>
-                      {new Date(r.date).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })}
-                    </td>
-                    <td>
-                      <div style={{ fontWeight: 700, color: '#0f172a', fontSize: '0.85rem' }}>{r.vendor?.name || 'Vendor'}</div>
-                      <div style={{ fontSize: '0.72rem', color: '#64748b' }}>ID: {r.vendor?.userId || '—'}</div>
-                    </td>
-                    <td style={{ fontSize: '0.82rem', color: '#475569' }}>{r.vendor?.route?.name || 'Unassigned'}</td>
-                    <td>
-                      <span className="badge-pill" style={{
-                        background: r.shift === 'MORNING' ? '#fef3c7' : '#e0f2fe',
-                        color: r.shift === 'MORNING' ? '#b45309' : '#0369a1',
-                      }}>
-                        {r.shift}
-                      </span>
-                    </td>
-                    <td style={{ fontWeight: 700, color: '#0f172a' }}>{fmtNum(r.quantity, 2)} L</td>
-                    <td style={{ fontSize: '0.82rem', color: '#475569' }}>{fmtNum(r.fat, 1)}% / {fmtNum(r.snf, 1)}%</td>
-                    <td style={{ fontWeight: 800, color: '#08785d' }}>{fmtINR(r.totalPrice)}</td>
-                  </tr>
-                ))
-              )}
-            </tbody>
-          </table>
-        </div>
-      </motion.div>
+      <Link to="/supervisor/collection" className="btn-primary" style={{ width:'fit-content', marginTop:16 }}>
+        Choose a centre to view collection history <ArrowUpRight size={14}/>
+      </Link>
     </DashboardLayout>
   );
 }

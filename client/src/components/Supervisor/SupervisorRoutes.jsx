@@ -32,7 +32,7 @@ export default function SupervisorRoutes() {
     loadRoutes();
   }, [user]);
 
-  const routeNames = routes.map(r => r.name).join(', ') || 'No Assigned Route';
+  const routeNames = routes.map(r => r.centreLabel || r.name).join(', ') || 'No Assigned Route';
 
   return (
     <DashboardLayout title="My Routes & Schedule">
@@ -41,7 +41,7 @@ export default function SupervisorRoutes() {
           <div style={{ width: 50, height: 50, borderRadius: 16, background: 'rgba(16,185,129,0.12)', color: '#059669', display: 'flex', alignItems: 'center', justifyContent: 'center', marginBottom: 16 }}>
             <MapPin size={26} />
           </div>
-          <div style={{ fontSize: '0.72rem', fontWeight: 700, color: '#64748b', textTransform: 'uppercase', letterSpacing: '0.8px', marginBottom: 6 }}>Assigned Collection Route</div>
+          <div style={{ fontSize: '0.72rem', fontWeight: 700, color: '#64748b', textTransform: 'uppercase', letterSpacing: '0.8px', marginBottom: 6 }}>Assigned centre</div>
           <div style={{ fontSize: '1.5rem', fontWeight: 800, color: '#0f172a' }}>
             {loading ? 'Loading...' : routeNames}
           </div>
@@ -94,3 +94,4 @@ export default function SupervisorRoutes() {
     </DashboardLayout>
   );
 }
+

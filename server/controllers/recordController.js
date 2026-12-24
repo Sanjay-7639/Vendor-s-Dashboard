@@ -42,36 +42,17 @@ const createRecord = async (req, res) => {
     }
     const effectiveVendorId = vendorId;
 
-    // SUPERVISOR can only create records for vendors assigned to their supervised routes
-    if (req.user.role === 'SUPERVISOR') {
-      const vendorObj = await prisma.user.findUnique({
-        where: { id: effectiveVendorId },
-        select: { id: true, name: true, routeId: true }
-      });
-
-      if (!vendorObj) {
-        return res.status(404).json({ message: 'Vendor not found' });
-      }
-
-      if (!vendorObj.routeId) {
-        return res.status(403).json({
-          message: `Forbidden: Vendor "${vendorObj.name}" is not assigned to any collection route.`
-        });
-      }
-
-      const supervisedRoute = await prisma.route.findFirst({
-        where: {
-          id: vendorObj.routeId,
-          supervisorId: req.user.id
-        }
-      });
-
-      if (!supervisedRoute) {
-        return res.status(403).json({
-          message: `Forbidden: You are only authorized to enter milk records for vendors on your assigned route(s).`
-        });
-      }
+    if (typeof effectiveVendorId !== 'string' || !req.centreId) {
+      return res.status(400).json({ message: 'Select a centre and vendor.' });
     }
+    const member = await prisma.user.findFirst({
+      where: {
+        id: effectiveVendorId, role: 'VENDOR', isActive: true, routeId: req.centreId,
+        ...(req.user.role === 'SUPERVISOR' && { route: { supervisorId: req.user.id } }),
+      },
+      select: { id: true },
+    });
+    if (!member) return res.status(403).json({ message: 'Vendor unavailable at this centre.' });
 
     const q = parseFloat(quantity);
     const f = parseFloat(fat);
@@ -142,19 +123,20 @@ const buildRoleRecordWhere = async (req, extra = {}) => {
     });
     where.vendor = { routeId: { in: supervisedRoutes.map((r) => r.id) } };
   }
+  if (req.centreId) {
+    where.vendor = { routeId: req.centreId,
+      ...(req.user.role === 'SUPERVISOR' && { route: { supervisorId: req.user.id } }) };
+  }
   return where;
 };
 
 // ── Get all records (ADMIN/SUPERVISOR — or vendor-scoped for VENDOR) ───────
 const getAllRecords = async (req, res) => {
-  const { shift, date, from, to, routeId, limit } = req.query;
+  const { shift, date, from, to, limit } = req.query;
   try {
     const where = await buildRoleRecordWhere(req);
 
     if (shift && shift !== 'ALL') where.shift = shift.toUpperCase();
-    if (routeId && routeId !== 'ALL' && req.user?.role === 'ADMIN') {
-      where.vendor = { ...(where.vendor || {}), routeId };
-    }
     if (date) {
       const start = new Date(date);
       const end   = new Date(date);
@@ -296,8 +278,8 @@ const getDashboardSummary = async (req, res) => {
       isVendor ? Promise.resolve(1) : prisma.user.count({ where: { role: 'VENDOR', isActive: true, ...routeFilter } }),
       isAdmin ? prisma.user.count({ where: { role: 'SUPERVISOR', isActive: true } }) : Promise.resolve(0),
       isVendor ? Promise.resolve(0) : prisma.route.count(isAdmin ? undefined : { where: { supervisorId: req.user.id } }),
-      isVendor ? Promise.resolve([]) : prisma.dpuConfiguration.findMany({ orderBy: { lastSuccessfulSync: 'desc' } }),
-      prisma.dailyRecord.findMany({
+      !isAdmin ? Promise.resolve([]) : prisma.dpuConfiguration.findMany({ orderBy: { lastSuccessfulSync: 'desc' } }),
+      !isVendor ? Promise.resolve([]) : prisma.dailyRecord.findMany({
         where: baseWhere,
         include: {
           vendor: { select: { id: true, userId: true, name: true, route: { select: { name: true } } } },
@@ -417,9 +399,13 @@ const getDashboardSummary = async (req, res) => {
 
 // ── Update record ─────────────────────────────────────────────────────────
 // Recheck the route on the database write, even if ownership changed after lookup.
-const recordKey = (req, id) => req.user.role === 'SUPERVISOR'
-  ? { id, vendor: { route: { supervisorId: req.user.id } } }
-  : { id };
+const recordKey = (req, id) => ({
+  id,
+  vendor: {
+    ...(req.centreId && { routeId: req.centreId }),
+    ...(req.user.role === 'SUPERVISOR' && { route: { supervisorId: req.user.id } }),
+  },
+});
 
 const updateRecord = async (req, res) => {
   const { id } = req.params;

@@ -3,11 +3,10 @@ import { useLocation } from 'react-router-dom';
 import { motion } from 'framer-motion';
 import DashboardLayout from '../Layout/DashboardLayout';
 import api from '../../services/api';
-import PendriveImportModal from '../Common/PendriveImportModal';
 import MemberRecordsModal from './MemberRecordsModal';
 import {
   Filter, Milk, Sun, Moon, Edit3, Trash2, Calendar,
-  DollarSign, CheckCircle2, AlertCircle, Search, UserCheck, HardDrive, FileText
+  DollarSign, CheckCircle2, AlertCircle, Search, UserCheck, FileText
 } from 'lucide-react';
 
 const fadeUp = (d = 0) => ({
@@ -16,7 +15,7 @@ const fadeUp = (d = 0) => ({
   transition: { type: 'spring', stiffness: 300, damping: 28, delay: d }
 });
 
-export default function CollectionHistory() {
+export default function CollectionHistory({ routeId }) {
   const { pathname } = useLocation();
   const [records, setRecords] = useState([]);
   const [vendors, setVendors] = useState([]);
@@ -25,20 +24,19 @@ export default function CollectionHistory() {
   const [editId, setEditId] = useState(null);
   const [editForm, setEditForm] = useState({});
   const [msg, setMsg] = useState('');
-  const [showPendriveModal, setShowPendriveModal] = useState(false);
   const [selectedMember, setSelectedMember] = useState(null);
 
   const loadAll = async () => {
     setLoading(true);
     try {
       const [recsRes, vendsRes] = await Promise.all([
-        api.get('/records').catch(() => ({ data: [] })),
-        api.get('/vendors').catch(() => ({ data: [] })),
+        api.get('/records', { params: { routeId } }),
+        api.get('/vendors', { params: { routeId, lookup: 1 } }),
       ]);
       setRecords(Array.isArray(recsRes.data) ? recsRes.data : []);
       setVendors(Array.isArray(vendsRes.data) ? vendsRes.data : []);
     } catch (err) {
-      console.error('Error loading history:', err);
+      setRecords([]); setVendors([]); setMsg(err.response?.data?.message || 'Cannot load this centre. Please retry.');
     } finally {
       setLoading(false);
     }
@@ -47,12 +45,12 @@ export default function CollectionHistory() {
   useEffect(() => {
     const timer = setTimeout(loadAll, 0);
     return () => clearTimeout(timer);
-  }, [pathname]);
+  }, [pathname, routeId]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const handleDelete = async (id) => {
     if (!confirm('Delete this collection record?')) return;
     try {
-      await api.delete(`/records/${id}`);
+      await api.delete(`/records/${id}`, { params: { routeId } });
       setRecords(prev => prev.filter(r => r.id !== id));
       setMsg('Record deleted successfully.');
     } catch {
@@ -67,7 +65,7 @@ export default function CollectionHistory() {
         quantity: parseFloat(editForm.quantity),
         fat: parseFloat(editForm.fat),
         snf: parseFloat(editForm.snf) || 8.5
-      });
+      }, { params: { routeId } });
       setEditId(null);
       loadAll();
       setMsg('Record updated successfully.');
@@ -83,6 +81,7 @@ export default function CollectionHistory() {
     if (filter.searchId) {
       const vend = vendors.find(v => v.id === r.vendorId);
       const query = filter.searchId.toLowerCase().trim();
+      if (/^\d+$/.test(query)) return String(vend?.memberId || vend?.userId).replace(/^0+(?=\d)/, '') === query.replace(/^0+(?=\d)/, '');
       const matchUserId = vend?.userId?.toLowerCase().includes(query);
       const matchName = vend?.name?.toLowerCase().includes(query);
       if (!matchUserId && !matchName) return false;
@@ -150,7 +149,7 @@ export default function CollectionHistory() {
         <div className="form-input-wrapper" style={{ width: 220 }}>
           <input
             type="text"
-            placeholder="Search Vendor ID..."
+            placeholder="Search member ID or name"
             value={filter.searchId}
             onChange={e => setFilter({ ...filter, searchId: e.target.value })}
             className="form-input form-input-with-icon"
@@ -158,29 +157,6 @@ export default function CollectionHistory() {
           />
           <Search className="form-input-icon" size={16} />
         </div>
-
-        {/* USB Pendrive Import Button */}
-        <motion.button
-          whileHover={{ scale: 1.02 }}
-          whileTap={{ scale: 0.98 }}
-          onClick={() => setShowPendriveModal(true)}
-          style={{
-            padding: '10px 18px',
-            background: 'linear-gradient(135deg, #0284c7, #0369a1)',
-            color: 'white',
-            border: 'none',
-            borderRadius: 12,
-            fontWeight: 800,
-            fontSize: '0.82rem',
-            cursor: 'pointer',
-            display: 'flex',
-            alignItems: 'center',
-            gap: 6,
-            boxShadow: '0 4px 12px rgba(2, 132, 199, 0.25)',
-          }}
-        >
-          <HardDrive size={16} /> Import from Pendrive
-        </motion.button>
 
         {/* Total Badge */}
         <span className="badge-pill" style={{ marginLeft: 'auto', background: '#ecfdf5', color: '#047857', border: '1px solid #a7f3d0', padding: '10px 18px', fontSize: '0.82rem', fontWeight: 700 }}>
@@ -311,14 +287,6 @@ export default function CollectionHistory() {
         </div>
       )}
 
-      {/* USB Pendrive Import Modal */}
-      <PendriveImportModal
-        isOpen={showPendriveModal}
-        onClose={() => setShowPendriveModal(false)}
-        onImportSuccess={() => { loadAll(); setMsg('Pendrive records imported successfully!'); }}
-      />
-
-      {/* Individual Member Records Modal */}
       {selectedMember && (
         <MemberRecordsModal
           vendor={selectedMember}

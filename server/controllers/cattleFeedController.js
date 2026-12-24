@@ -27,6 +27,10 @@ const getCattleFeeds = async (req, res) => {
       where.vendorId = vendorId;
     }
 
+    if (req.query.routeId && req.user.role !== 'VENDOR') {
+      if (typeof req.query.routeId !== 'string') return res.sendStatus(400);
+      where.vendor = { routeId: req.query.routeId, ...(req.user.role === 'SUPERVISOR' && { route: { supervisorId: req.user.id } }) };
+    }
     const feeds = await prisma.cattleFeed.findMany({
       where,
       include: {
@@ -55,30 +59,14 @@ const createCattleFeed = async (req, res) => {
     const priceNum = parseFloat(unitPrice);
     const totalPrice = qtyNum * priceNum;
 
-    // Check vendor supervisor scope if SUPERVISOR
-    if (req.user.role === 'SUPERVISOR') {
-      const targetVendor = await prisma.user.findUnique({
-        where: { id: vendorId },
-        select: { id: true, name: true, routeId: true }
-      });
-
-      if (!targetVendor) {
-        return res.status(404).json({ message: 'Vendor not found' });
-      }
-
-      const supervisedRoute = await prisma.route.findFirst({
-        where: {
-          id: targetVendor.routeId,
-          supervisorId: req.user.id
-        }
-      });
-
-      if (!supervisedRoute) {
-        return res.status(403).json({
-          message: `Forbidden: Vendor "${targetVendor.name}" is not on your assigned route.`
-        });
-      }
-    }
+    if (typeof vendorId !== 'string') return res.sendStatus(400);
+    const member = await prisma.user.findFirst({
+      where: { id: vendorId, role: 'VENDOR',
+        ...(req.user.role === 'SUPERVISOR' && { route: { supervisorId: req.user.id } }),
+        ...(typeof req.body.routeId === 'string' && { routeId: req.body.routeId }) },
+      select: { id: true },
+    });
+    if (!member) return res.sendStatus(403);
 
     const cattleFeed = await prisma.cattleFeed.create({
       data: {
@@ -114,12 +102,13 @@ const createCattleFeed = async (req, res) => {
 const deleteCattleFeed = async (req, res) => {
   const { id } = req.params;
   try {
-    const existing = await prisma.cattleFeed.findUnique({ where: { id } });
+    const where = { id, ...(req.user.role === 'SUPERVISOR' && { vendor: { route: { supervisorId: req.user.id } } }) };
+    const existing = await prisma.cattleFeed.findUnique({ where });
     if (!existing) {
       return res.status(404).json({ message: 'Cattle feed entry not found' });
     }
 
-    await prisma.cattleFeed.delete({ where: { id } });
+    await prisma.cattleFeed.delete({ where });
     await createAuditLog(req, 'DELETE_CATTLE_FEED', 'CattleFeed', id, { company: existing.company, totalPrice: existing.totalPrice });
 
     res.json({ message: 'Cattle feed entry deleted successfully' });

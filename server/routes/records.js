@@ -1,3 +1,4 @@
+const { requireCentre } = require('../utils/centres');
 const express = require('express');
 const router = express.Router();
 const { body } = require('express-validator');
@@ -23,6 +24,7 @@ router.get('/dashboard-summary',
 router.post('/', [
   auth,
   authorize(['ADMIN', 'SUPERVISOR']),
+  requireCentre,
   body('quantity').isNumeric().withMessage('Quantity must be a number'),
   body('fat').isNumeric().withMessage('Fat must be a number'),
   body('snf').optional().isNumeric(),
@@ -32,26 +34,26 @@ router.post('/', [
 router.get('/',
   auth,
   authorize(['ADMIN', 'SUPERVISOR', 'VENDOR']),
-  vendorScope,
+  vendorScope, requireCentre,
   getAllRecords
 );
 
 router.get('/vendor/:vendorId',
   auth,
   authorize(['ADMIN', 'SUPERVISOR', 'VENDOR']),
-  vendorScope,
+  vendorScope, requireCentre,
   getVendorRecords
 );
 
 router.put('/:id', [
   auth,
   authorize(['ADMIN', 'SUPERVISOR']),
+  requireCentre,
   body('quantity').optional().isNumeric(),
   body('fat').optional().isNumeric(),
   validateRequest,
 ], updateRecord);
 
-router.delete('/:id', auth, authorize(['ADMIN', 'SUPERVISOR']), deleteRecord);
+router.delete('/:id', auth, authorize(['ADMIN', 'SUPERVISOR']), requireCentre, deleteRecord);
 
 module.exports = router;
-

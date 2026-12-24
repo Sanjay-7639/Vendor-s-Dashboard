@@ -1,0 +1,10 @@
+.centre-pick,.centre-current{background:white;color:#163c33;border:1px solid #d7e6df;border-radius:17px}
+.centre-pick{max-width:480px;margin:clamp(12px,7vh,76px) auto;padding:clamp(18px,4vw,34px)}
+.centre-pick h2{font-size:1.35rem;font-weight:750;margin:12px 0 6px}
+.centre-pick p{font-size:.87rem;color:#526862;margin:0 0 20px}
+.centre-pick button{display:flex;width:100%;align-items:center;justify-content:space-between;background:#f5fbf8;border:1px solid #c9e5da;padding:16px;border-radius:12px;margin-top:9px;color:#075b43;font-weight:700;cursor:pointer}
+.centre-pick button:hover,.centre-pick button:focus-visible{background:#def6eb;border-color:#09845c}
+.centre-current,.centre-current label{display:flex;align-items:center;gap:8px}
+.centre-current{width:fit-content;max-width:100%;margin:0 auto 14px;padding:6px 12px;font-size:.84rem;color:#386558}
+.centre-current label{min-width:0}
+.centre-current select{min-width:0;max-width:100%;background:#ebf8f2;color:#095740;font-weight:700;border:0;border-radius:9px;padding:9px;cursor:pointer}

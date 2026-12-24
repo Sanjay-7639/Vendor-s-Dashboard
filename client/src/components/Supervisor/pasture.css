@@ -1,0 +1,27 @@
+.pasture {
+  --sky:#86d6f5; --horizon:#fff3c3; --far:#abcdaa; --hill:#80b687;
+  --tree:#347661; --field:#accc65; --grass:#6fa951; --fence:#ffefc9; --window:#733b36;
+  overflow:hidden; border-radius:13px; margin-bottom:18px;
+}
+.pasture.dusk {
+  --sky:#141d51; --horizon:#be91b0; --far:#686498; --hill:#484983;
+  --tree:#172950; --field:#375e71; --grass:#24485a; --fence:#a099ae; --window:#ffdf79;
+}
+.pasture svg { display:block; width:100%; height:clamp(88px,15vw,118px) }
+.pasture path,.pasture ellipse,.pasture stop { transition:fill .7s,stop-color .7s,stroke .7s }
+.pasture g { transition:opacity .65s,transform .75s }
+.pasture:not(.dusk) .moonlight,.pasture.dusk .sunlight { opacity:0; transform:translateY(30px) }
+.pasture .clouds { opacity:.8; animation:pasture-drift 25s ease-in-out infinite alternate }
+.pasture.dusk .clouds { opacity:.12 }
+.pasture.dusk .herd { opacity:.84 }
+.pasture .sun-rays { transform-origin:235px 37px; animation:pasture-turn 40s linear infinite }
+.pasture .star { animation:pasture-glow 2.6s ease-in-out infinite alternate }
+.pasture .cow-head { transform-origin:16px -26px; animation:pasture-graze 10s ease-in-out infinite }
+.pasture .herd>g:nth-child(even) .cow-head { animation-delay:-5s }
+.pasture .cow-tail { transform-origin:-22px -29px; animation:pasture-swish 4s ease-in-out infinite }
+@keyframes pasture-turn { to { transform:rotate(360deg) } }
+@keyframes pasture-glow { to { opacity:.24 } }
+@keyframes pasture-graze { 30%,65% { transform:translate(-4px,3px) rotate(54deg) } }
+@keyframes pasture-swish { 35%,55% { transform:rotate(19deg) } }
+@keyframes pasture-drift { from {transform:translateX(-36px)} to {transform:translateX(44px)} }
+@media(prefers-reduced-motion:reduce) { .pasture svg * { animation:none!important; transition:none!important } }

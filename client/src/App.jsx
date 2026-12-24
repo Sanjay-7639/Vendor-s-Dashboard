@@ -1,3 +1,4 @@
+import CentreGate from './components/Common/CentreGate';
 import { lazy, Suspense } from 'react';
 import { BrowserRouter as Router, Routes, Route, Navigate } from 'react-router-dom';
 import { AuthProvider, useAuth } from './context/AuthContext';
@@ -13,7 +14,6 @@ const BulkVendorImport   = lazy(() => import('./components/Admin/BulkVendorImpor
 const BulkBankUpdate     = lazy(() => import('./components/Admin/BulkBankUpdate'));
 const AdminSupervisors   = lazy(() => import('./components/Admin/AdminSupervisors'));
 const AdminRoutes        = lazy(() => import('./components/Admin/AdminRoutes'));
-const AdminSync          = lazy(() => import('./components/Admin/AdminSync'));
 const AdminSettings      = lazy(() => import('./components/Admin/AdminSettings'));
 const AdminAuditLog      = lazy(() => import('./components/Admin/AdminAuditLog'));
 const AdminReports       = lazy(() => import('./components/Admin/AdminReports'));
@@ -90,24 +90,24 @@ function App() {
           <Route element={<PersistentProtectedShell />}>
             {/* Admin & Shared Operations */}
             <Route path="/admin"                     element={<RoleRoute roles={['ADMIN']}><AdminDashboard /></RoleRoute>} />
-            <Route path="/admin/collection-entry"    element={<RoleRoute roles={['ADMIN', 'SUPERVISOR']}><SupervisorDashboard /></RoleRoute>} />
-            <Route path="/admin/vendors"             element={<RoleRoute roles={['ADMIN', 'SUPERVISOR']}><AdminVendors /></RoleRoute>} />
-            <Route path="/admin/cattle-feed"         element={<RoleRoute roles={['ADMIN']}><AdminCattleFeed /></RoleRoute>} />
+            <Route path="/admin/collection-entry"    element={<RoleRoute roles={['ADMIN', 'SUPERVISOR']}><CentreGate page={SupervisorDashboard} /></RoleRoute>} />
+            <Route path="/admin/vendors"             element={<RoleRoute roles={['ADMIN', 'SUPERVISOR']}><CentreGate page={AdminVendors} directory /></RoleRoute>} />
+            <Route path="/admin/cattle-feed"         element={<RoleRoute roles={['ADMIN']}><CentreGate page={AdminCattleFeed} /></RoleRoute>} />
             <Route path="/admin/vendors/bulk-import" element={<RoleRoute roles={['ADMIN']}><BulkVendorImport /></RoleRoute>} />
             <Route path="/admin/bank-bulk-update"    element={<RoleRoute roles={['ADMIN']}><BulkBankUpdate /></RoleRoute>} />
             <Route path="/admin/supervisors"         element={<RoleRoute roles={['ADMIN']}><AdminSupervisors /></RoleRoute>} />
             <Route path="/admin/routes"              element={<RoleRoute roles={['ADMIN']}><AdminRoutes /></RoleRoute>} />
-            <Route path="/admin/sync"                element={<RoleRoute roles={['ADMIN', 'SUPERVISOR']}><AdminSync /></RoleRoute>} />
+            <Route path="/admin/sync"                element={<RoleRoute roles={['ADMIN', 'SUPERVISOR']}><Navigate replace to="/admin/collection-entry" /></RoleRoute>} />
             <Route path="/admin/settings"            element={<RoleRoute roles={['ADMIN']}><AdminSettings /></RoleRoute>} />
             <Route path="/admin/audit"               element={<RoleRoute roles={['ADMIN']}><AdminAuditLog /></RoleRoute>} />
-            <Route path="/admin/reports"             element={<RoleRoute roles={['ADMIN', 'SUPERVISOR']}><AdminReports /></RoleRoute>} />
-            <Route path="/admin/payments"            element={<RoleRoute roles={['ADMIN']}><AdminReports defaultTab="10day" /></RoleRoute>} />
-            <Route path="/mcu-import"                element={<RoleRoute roles={['ADMIN', 'SUPERVISOR']}><McuImport /></RoleRoute>} />
+            <Route path="/admin/reports"             element={<RoleRoute roles={['ADMIN', 'SUPERVISOR']}><CentreGate page={AdminReports} reports /></RoleRoute>} />
+            <Route path="/admin/payments"            element={<RoleRoute roles={['ADMIN']}><CentreGate page={AdminReports} reports defaultTab="10day" /></RoleRoute>} />
+            <Route path="/mcu-import"                element={<RoleRoute roles={['ADMIN']}><McuImport /></RoleRoute>} />
 
             {/* Supervisor */}
-            <Route path="/supervisor"            element={<RoleRoute roles={['SUPERVISOR']}><SupervisorDashboard /></RoleRoute>} />
-            <Route path="/supervisor/entry"      element={<RoleRoute roles={['SUPERVISOR']}><SupervisorDashboard /></RoleRoute>} />
-            <Route path="/supervisor/collection" element={<RoleRoute roles={['SUPERVISOR', 'ADMIN']}><CollectionHistory /></RoleRoute>} />
+            <Route path="/supervisor"            element={<RoleRoute roles={['SUPERVISOR']}><CentreGate page={SupervisorDashboard} /></RoleRoute>} />
+            <Route path="/supervisor/entry"      element={<RoleRoute roles={['SUPERVISOR']}><CentreGate page={SupervisorDashboard} /></RoleRoute>} />
+            <Route path="/supervisor/collection" element={<RoleRoute roles={['SUPERVISOR', 'ADMIN']}><CentreGate page={CollectionHistory} /></RoleRoute>} />
             <Route path="/supervisor/routes"     element={<RoleRoute roles={['SUPERVISOR']}><SupervisorRoutes /></RoleRoute>} />
 
             {/* Vendor */}

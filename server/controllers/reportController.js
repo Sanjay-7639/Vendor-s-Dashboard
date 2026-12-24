@@ -15,10 +15,12 @@ const getScopedWhere = async (req, extra = {}) => {
     });
     where.vendor = { routeId: { in: supervisedRoutes.map((r) => r.id) } };
   }
+  if (req.centreId) where.vendor = { routeId: req.centreId, ...(req.user.role === 'SUPERVISOR' && {route:{ supervisorId:req.user.id }}) };
   return where;
 };
 
 const checkSupervisorVendorAccess = async (req, vendor) => {
+  if (req.centreId && vendor?.routeId !== req.centreId) return false;
   if (req.user?.role !== 'SUPERVISOR') return true;
   if (!vendor || !vendor.routeId) return false;
   const route = await prisma.route.findFirst({
@@ -247,6 +249,7 @@ const getOutstandingReport = async (req, res) => {
       routeFilter = { routeId: { in: supervisedRoutes.map((r) => r.id) } };
     }
 
+    if (req.centreId) routeFilter = { routeId: req.centreId, ...(req.user.role === 'SUPERVISOR' && {route:{ supervisorId:req.user.id }}) };
     const [vendors, milkGroups, feedGroups] = await Promise.all([
       prisma.user.findMany({
         where: { role: 'VENDOR', isActive: true, ...routeFilter },
@@ -255,11 +258,13 @@ const getOutstandingReport = async (req, res) => {
       }),
       prisma.dailyRecord.groupBy({
         by: ['vendorId'],
+        where: { vendor: routeFilter },
         _sum: { quantity: true, totalPrice: true },
         _max: { date: true },
       }),
       prisma.cattleFeed.groupBy({
         by: ['vendorId'],
+        where: { vendor: routeFilter },
         _sum: { totalPrice: true },
       }),
     ]);
