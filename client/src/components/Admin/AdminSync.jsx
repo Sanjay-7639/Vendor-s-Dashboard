@@ -66,7 +66,7 @@ function ShiftProgressCard({ title, iconComponent, accentBg, accentColor, shiftS
           fontSize: '0.95rem', fontWeight: 800, color: pct > 0 ? '#16A34A' : '#64748b',
           fontVariantNumeric: 'tabular-nums',
         }}>
-          {pct}%
+          {shiftState.percent == null ? "—" : pct + "%"}
         </span>
       </div>
 
@@ -92,7 +92,7 @@ function ShiftProgressCard({ title, iconComponent, accentBg, accentColor, shiftS
           </strong>
         </div>
         <div>
-          <span style={{ color: '#64748b', display: 'block' }}>Speed / ETA</span>
+          <span style={{ color: '#64748b', display: 'block' }}>Speed</span>
           <strong style={{ color: '#0f172a' }}>
             {shiftState?.speedBps ? `${formatBytes(shiftState.speedBps)}/s` : '—'}
           </strong>
@@ -100,7 +100,7 @@ function ShiftProgressCard({ title, iconComponent, accentBg, accentColor, shiftS
         <div>
           <span style={{ color: '#64748b', display: 'block' }}>Imported / Failed</span>
           <strong style={{ color: '#16A34A' }}>
-            {shiftState?.importedCount ?? 0} / <span style={{ color: (shiftState?.failedCount || 0) > 0 ? '#EF4444' : '#64748b' }}>{shiftState?.failedCount ?? 0}</span>
+            {shiftState?.importedCount ?? '—'} / <span style={{ color: (shiftState?.failedCount || 0) > 0 ? '#EF4444' : '#64748b' }}>{shiftState?.failedCount ?? '—'}</span>
           </strong>
         </div>
       </div>
@@ -114,9 +114,6 @@ export default function AdminSync() {
   const { toast, showToast } = useToast();
 
   const [activeTab, setActiveTab] = useState('LIVE'); // 'LIVE' | 'FILE'
-  const [selectedDate, setSelectedDate] = useState(() => new Date().toISOString().split('T')[0]);
-  const [selectedShift, setSelectedShift] = useState('ALL');
-
   const [dpuConfigs, setDpuConfigs] = useState([]);
   const [activeDpu, setActiveDpu] = useState(null);
   const [progress, setProgress] = useState({ stage: 'DISCONNECTED', percent: 0, statusMessage: 'Idle — Waiting for Everest DPU link' });
@@ -141,30 +138,39 @@ export default function AdminSync() {
     eveningShiftEnd: '19:00',
   });
 
-  const pollRef = useRef(null);
-
+  const pending = useRef(false);
+  const [pollError, setPollError] = useState(false);
   const loadAll = useCallback(async () => {
+    if (document.hidden || pending.current) return;
+    pending.current = true;
     try {
-      const [configsRes, progressRes, jobsRes] = await Promise.all([
-        getMcuConfigs().catch(() => ({ data: [] })),
-        getMcuProgress().catch(() => ({ data: { percent: 0, statusMessage: 'Idle' } })),
-        getSyncJobHistory().catch(() => ({ data: [] })),
+      const [configs, state, jobs] = await Promise.all([
+        getMcuConfigs(), getMcuProgress(), getSyncJobHistory(),
       ]);
-      const list = Array.isArray(configsRes.data) ? configsRes.data : [];
+      const list = Array.isArray(configs.data) ? configs.data : [];
       setDpuConfigs(list);
-      setActiveDpu((prev) => prev || list[0] || null);
-      setProgress(progressRes.data || { percent: 0, statusMessage: 'Idle' });
-      setJobsHistory(Array.isArray(jobsRes.data) ? jobsRes.data : []);
+      setActiveDpu(prev => list.find(item => item.id === prev?.id) ?? list[0] ?? null);
+      setProgress(state.data || {});
+      setJobsHistory(Array.isArray(jobs.data) ? jobs.data : []);
+      setPollError(false);
     } catch {
-      // ignore transient poll error
+      setPollError(true);
+    } finally {
+      pending.current = false;
     }
   }, []);
 
   useEffect(() => {
-    loadAll();
-    pollRef.current = setInterval(loadAll, 3000);
-    return () => clearInterval(pollRef.current);
-  }, [loadAll]);
+    if (activeTab !== 'LIVE') return;
+    const initial = setTimeout(loadAll, 0);
+    const timer = setInterval(loadAll, 3000);
+    document.addEventListener('visibilitychange', loadAll);
+    return () => {
+      clearTimeout(initial);
+      clearInterval(timer);
+      document.removeEventListener('visibilitychange', loadAll);
+    };
+  }, [loadAll, activeTab]);
 
   const handlePingTest = async (dpu) => {
     const target = dpu || activeDpu || dpuConfigs[0];
@@ -261,28 +267,19 @@ export default function AdminSync() {
   };
 
   const isSyncing = ['CONNECTING', 'CONNECTED', 'DOWNLOADING', 'PARSING', 'VALIDATING', 'SAVING'].includes(progress.stage);
-  const latestJob = jobsHistory[0] || null;
-
-  // Bind shift cards honestly to real progress telemetry when active, else last recorded counts
-  const morningState = {
-    percent: isSyncing && (selectedShift === 'ALL' || selectedShift === 'MORNING') ? (progress.morningPercent ?? progress.percent ?? 0) : 0,
-    bytesTransferred: isSyncing ? progress.bytesTransferred : 0,
-    totalBytes: isSyncing ? progress.totalBytes : 0,
-    speedBps: isSyncing ? progress.speedBps : 0,
-    importedCount: progress.morningImported ?? (latestJob?.recordsImported || 0),
-    failedCount: progress.morningFailed ?? (latestJob?.rejected || 0),
-    statusLabel: isSyncing ? (progress.statusMessage || 'Syncing Morning Shift...') : 'Disconnected / Waiting for hardware link',
-  };
-
-  const eveningState = {
-    percent: isSyncing && (selectedShift === 'ALL' || selectedShift === 'EVENING') ? (progress.eveningPercent ?? progress.percent ?? 0) : 0,
-    bytesTransferred: isSyncing ? progress.bytesTransferred : 0,
-    totalBytes: isSyncing ? progress.totalBytes : 0,
-    speedBps: isSyncing ? progress.speedBps : 0,
-    importedCount: progress.eveningImported ?? 0,
-    failedCount: progress.eveningFailed ?? 0,
-    statusLabel: isSyncing ? (progress.statusMessage || 'Syncing Evening Shift...') : 'Disconnected / Waiting for hardware link',
-  };
+  // Never attribute device-wide metrics or the last job to an individual shift.
+  function shiftState(shift) {
+    const percent = progress[shift + 'Percent'];
+    return {
+      percent,
+      bytesTransferred: progress[shift + 'BytesTransferred'],
+      totalBytes: progress[shift + 'TotalBytes'],
+      speedBps: progress[shift + 'SpeedBps'],
+      importedCount: progress[shift + 'Imported'],
+      failedCount: progress[shift + 'Failed'],
+      statusLabel: pollError ? 'Last known values' : percent == null ? 'Shift progress unavailable' : 'Reported by device',
+    };
+  }
 
   return (
     <DashboardLayout title="MCU Synchronization Center">
@@ -361,7 +358,7 @@ export default function AdminSync() {
       ) : (
         <>
           {/* DPU Device Configuration Cards */}
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))', gap: 16, marginBottom: 22 }}>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 300px), 1fr))', gap: 16, marginBottom: 22 }}>
             {dpuConfigs.map((dpu, i) => {
               const isSelected = activeDpu?.id === dpu.id;
               return (
@@ -450,23 +447,9 @@ export default function AdminSync() {
               </div>
 
               <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
-                <input
-                  type="date"
-                  value={selectedDate}
-                  onChange={(e) => setSelectedDate(e.target.value)}
-                  className="form-input"
-                  style={{ width: 155 }}
-                />
-                <select
-                  value={selectedShift}
-                  onChange={(e) => setSelectedShift(e.target.value)}
-                  className="form-input"
-                  style={{ width: 145 }}
-                >
-                  <option value="ALL">Both Shifts</option>
-                  <option value="MORNING">Morning Shift</option>
-                  <option value="EVENING">Evening Shift</option>
-                </select>
+                <span style={{ color: '#475569', fontSize: '0.8rem' }}>
+                  This device request covers all available records. Date and shift filters are unavailable.
+                </span>
                 <button
                   type="button"
                   onClick={() => handlePingTest(activeDpu)}
@@ -482,7 +465,7 @@ export default function AdminSync() {
                 <button
                   type="button"
                   onClick={handleManualFetch}
-                  disabled={loadingFetch || isSyncing || !activeDpu}
+                  disabled={loadingFetch || isSyncing || pollError || !activeDpu}
                   className="btn-primary"
                   style={{ padding: '9px 18px', fontSize: '0.82rem' }}
                 >
@@ -492,6 +475,15 @@ export default function AdminSync() {
             </div>
           </motion.div>
 
+          {pollError ? (
+            <p role="alert">Cannot refresh device status. Previous results may be out of date.</p>
+          ) : isSyncing && (
+            <p role="status">
+              Device • {progress.statusMessage || progress.stage}
+              {' · '}{formatBytes(progress.bytesTransferred)} / {formatBytes(progress.totalBytes)}
+              {progress.speedBps > 0 && ' · ' + formatBytes(progress.speedBps) + '/s'}
+            </p>
+          )}
           {/* Independent Shift Progress Cards */}
           <div className="two-col-grid" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 16, marginBottom: 22 }}>
             <ShiftProgressCard
@@ -499,7 +491,7 @@ export default function AdminSync() {
               iconComponent={Sunrise}
               accentBg="#fef3c7"
               accentColor="#b45309"
-              shiftState={morningState}
+              shiftState={shiftState('morning')}
               isSyncing={isSyncing}
             />
             <ShiftProgressCard
@@ -507,7 +499,7 @@ export default function AdminSync() {
               iconComponent={Sunset}
               accentBg="#e0f2fe"
               accentColor="#0369a1"
-              shiftState={eveningState}
+              shiftState={shiftState('evening')}
               isSyncing={isSyncing}
             />
           </div>

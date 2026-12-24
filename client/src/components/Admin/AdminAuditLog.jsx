@@ -48,7 +48,8 @@ export default function AdminAuditLog() {
 
   // Load on first render
   useEffect(() => {
-    loadLogs();
+    const timer = setTimeout(loadLogs, 0);
+    return () => clearTimeout(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -107,7 +108,7 @@ export default function AdminAuditLog() {
             ) : logs.map((log, i) => {
               const c = getActionColor(log.action);
               return (
-                <motion.tr key={log.id} initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ delay: i * 0.02 }}
+                <motion.tr key={log.id} initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ delay: Math.min(i, 6) * 0.02 }}
                   style={{ borderBottom: '1px solid #f8fafc' }}
                   onMouseEnter={e => e.currentTarget.style.background = '#f8fffe'}
                   onMouseLeave={e => e.currentTarget.style.background = 'transparent'}>

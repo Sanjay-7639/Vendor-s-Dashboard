@@ -1,6 +1,6 @@
 import {
   LayoutDashboard, Users, UserCheck, Navigation, Radio, BarChart3,
-  ClipboardList, Settings, Milk, Package, Building2, Wallet, UserCog, PlusCircle
+  ClipboardList, Settings, Milk, Package, Building2, Wallet, PlusCircle
 } from 'lucide-react';
 
 /**
@@ -10,7 +10,7 @@ import {
 export const navItemsByRole = {
   ADMIN: [
     {
-      category: 'Overview',
+      category: '',
       items: [
         { label: 'Dashboard', path: '/admin', icon: LayoutDashboard },
       ],
@@ -19,7 +19,7 @@ export const navItemsByRole = {
       category: 'Dairy Operations',
       items: [
         { label: 'Milk Collection', path: '/admin/collection-entry', icon: PlusCircle },
-        { label: 'MCU Synchronization', path: '/admin/sync', icon: Radio },
+        { label: 'MCU Synchronization', path: '/admin/sync', matchPaths: ['/admin/sync', '/mcu-import'], icon: Radio },
         { label: 'Collection History', path: '/supervisor/collection', icon: Milk },
       ],
     },
@@ -32,16 +32,10 @@ export const navItemsByRole = {
       ],
     },
     {
-      category: 'Finance',
+      category: 'Finance & reports',
       items: [
-        { label: 'Payments & Settlements', path: '/admin/payments', icon: Wallet },
-        { label: 'Cattle Feed & Deductions', path: '/admin/cattle-feed', icon: Package },
-      ],
-    },
-    {
-      category: 'Reports',
-      items: [
-        { label: 'Reports Center', path: '/admin/reports', icon: BarChart3 },
+        { label: 'Cattle feed', path: '/admin/cattle-feed', icon: Package },
+        { label: 'Reports & settlements', path: '/admin/reports', matchPaths: ['/admin/reports', '/admin/payments'], icon: BarChart3 },
       ],
     },
     {
@@ -49,22 +43,20 @@ export const navItemsByRole = {
       items: [
         { label: 'System Settings', path: '/admin/settings', icon: Settings },
         { label: 'Audit Logs', path: '/admin/audit', icon: ClipboardList },
-        { label: 'Profile', path: '/profile', icon: UserCog },
       ],
     },
   ],
   SUPERVISOR: [
     {
-      category: 'Overview',
+      category: '',
       items: [
-        { label: 'Dashboard', path: '/supervisor', icon: LayoutDashboard },
+        { label: 'Collection desk', path: '/supervisor', matchPaths: ['/supervisor', '/supervisor/entry', '/admin/collection-entry'], icon: LayoutDashboard },
       ],
     },
     {
       category: 'Operations',
       items: [
-        { label: 'Milk Collection', path: '/supervisor/entry', icon: Milk },
-        { label: 'MCU Synchronization', path: '/admin/sync', icon: Radio },
+        { label: 'MCU Synchronization', path: '/admin/sync', matchPaths: ['/admin/sync', '/mcu-import'], icon: Radio },
         { label: 'Collection History', path: '/supervisor/collection', icon: ClipboardList },
       ],
     },
@@ -76,10 +68,9 @@ export const navItemsByRole = {
       ],
     },
     {
-      category: 'Reports & Account',
+      category: '',
       items: [
-        { label: 'Reports Center', path: '/admin/reports', icon: BarChart3 },
-        { label: 'Profile', path: '/profile', icon: UserCog },
+        { label: 'Reports & settlements', path: '/admin/reports', matchPaths: ['/admin/reports', '/admin/payments'], icon: BarChart3 },
       ],
     },
   ],
@@ -91,7 +82,6 @@ export const navItemsByRole = {
         { label: 'My Collections', path: '/vendor/deliveries', icon: Milk, matchPaths: ['/vendor/deliveries', '/vendor/collections'] },
         { label: 'My Payments', path: '/vendor/payments', icon: Wallet },
         { label: 'Bank Details', path: '/vendor/bank', icon: Building2 },
-        { label: 'My Profile', path: '/profile', icon: UserCog },
       ],
     },
   ],

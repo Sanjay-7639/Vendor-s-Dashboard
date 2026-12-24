@@ -1,3 +1,5 @@
+import { useNavigate } from 'react-router-dom';
+import { useAuth } from '../../context/AuthContext';
 import { useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import DashboardLayout from '../Layout/DashboardLayout';
@@ -73,6 +75,9 @@ const emptyForm = { userId: '', name: '', password: '', contact: '', address: ''
 
 /* ══════════════════════════════════════════════════════════════════════════ */
 export default function AdminVendors() {
+  const navigate = useNavigate();
+  const { user } = useAuth();
+  const isAdmin = user.role === 'ADMIN';
   const { data: vendors = [], loading, refetch }       = useApi(getVendors, []);
   const { data: routes  = [] }                          = useApi(getRoutes, []);
   const { toast, showToast }                            = useToast();
@@ -301,20 +306,22 @@ export default function AdminVendors() {
         </div>
 
         <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
+          {isAdmin && <>
           <motion.button
             whileHover={{ scale: 1.03 }} whileTap={{ scale: 0.97 }}
-            onClick={() => window.location.href = '/admin/bank-bulk-update'}
+            onClick={() => navigate('/admin/bank-bulk-update')}
             style={{ background: '#fffbeb', color: '#b45309', border: '1px solid #fde68a', borderRadius: 10, padding: '10px 18px', fontSize: '0.875rem', fontWeight: 700, cursor: 'pointer' }}
           >
             🏦 Bulk Account Update
           </motion.button>
           <motion.button
             whileHover={{ scale: 1.03 }} whileTap={{ scale: 0.97 }}
-            onClick={() => window.location.href = '/admin/vendors/bulk-import'}
+            onClick={() => navigate('/admin/vendors/bulk-import')}
             style={{ background: '#f0f9ff', color: '#0284c7', border: '1px solid #bae6fd', borderRadius: 10, padding: '10px 18px', fontSize: '0.875rem', fontWeight: 700, cursor: 'pointer' }}
           >
             📊 Bulk Import Vendors
           </motion.button>
+          </>}
           <motion.button
             whileHover={{ scale: 1.03 }} whileTap={{ scale: 0.97 }}
             onClick={() => { setAddModal(true); setForm(emptyForm); }}
@@ -395,7 +402,7 @@ export default function AdminVendors() {
               ) : filtered.map((v, i) => (
                 <motion.tr
                   key={v.id}
-                  initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ delay: i * 0.04 }}
+                  initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ delay: Math.min(i, 6) * 0.02 }}
                   style={{ borderBottom: '1px solid #f0fdf4' }}
                   onMouseEnter={e => e.currentTarget.style.background = '#f0fdf4'}
                   onMouseLeave={e => e.currentTarget.style.background = 'transparent'}
@@ -428,8 +435,9 @@ export default function AdminVendors() {
                   <td style={{ padding: '14px 20px' }}>
                     <motion.button
                       whileTap={{ scale: 0.95 }}
+                      disabled={!isAdmin}
                       onClick={() => handleToggle(v)}
-                      title={v.isActive ? 'Click to deactivate' : 'Click to activate'}
+                      title={isAdmin ? (v.isActive ? 'Click to deactivate' : 'Click to activate') : 'Account status'}
                       style={{
                         display: 'inline-flex', alignItems: 'center', gap: 5, cursor: 'pointer',
                         background: v.isActive ? '#dcfce7' : '#fee2e2',
@@ -456,10 +464,10 @@ export default function AdminVendors() {
                         style={{ padding: '5px 12px', background: '#fef3c7', color: '#b45309', border: 'none', borderRadius: 7, fontSize: '0.75rem', fontWeight: 700, cursor: 'pointer' }}>
                         🔑 Reset
                       </motion.button>
-                      <motion.button whileTap={{ scale: 0.95 }} onClick={() => setDeleteItem(v)}
+                      {isAdmin && <motion.button whileTap={{ scale: 0.95 }} onClick={() => setDeleteItem(v)}
                         style={{ padding: '5px 12px', background: '#fee2e2', color: '#dc2626', border: 'none', borderRadius: 7, fontSize: '0.75rem', fontWeight: 700, cursor: 'pointer' }}>
                         🗑
-                      </motion.button>
+                      </motion.button>}
                     </div>
                   </td>
                 </motion.tr>

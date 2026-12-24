@@ -1,8 +1,9 @@
+import StatCard from '../Common/StatCard';
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { motion } from 'framer-motion';
 import {
-  Milk, Users, Navigation, Wallet, Radio, Calendar, Sunrise, Sunset,
+  Milk, Users, Navigation, Wallet, Radio, Calendar, Sunrise,
   Plus, ArrowUpRight, TrendingUp, CheckCircle2, AlertCircle
 } from 'lucide-react';
 import DashboardLayout from '../Layout/DashboardLayout';
@@ -23,41 +24,9 @@ const fadeUp = (delay = 0) => ({
   transition: { duration: 0.22, delay },
 });
 
-function StatCard({ iconComponent, label, value, color, sub, delay }) {
-  const IconComponent = iconComponent;
-  return (
-    <motion.div
-      {...fadeUp(delay)}
-      whileHover={{ y: -2, boxShadow: '0 8px 24px rgba(0,0,0,0.06)' }}
-      style={{
-        background: 'white',
-        borderRadius: 16,
-        padding: '18px 20px',
-        border: '1px solid #e2e8f0',
-        boxShadow: '0 1px 4px rgba(0,0,0,0.03)',
-      }}
-    >
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 10 }}>
-        <span style={{ fontSize: '0.7rem', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.6px', color: '#64748b' }}>
-          {label}
-        </span>
-        <div style={{
-          width: 34, height: 34, borderRadius: 10,
-          background: `${color}14`, color,
-          display: 'flex', alignItems: 'center', justifyContent: 'center',
-        }}>
-          <IconComponent size={17} />
-        </div>
-      </div>
-      <div style={{ fontSize: '1.55rem', fontWeight: 800, color: '#0f172a', lineHeight: 1.1 }}>{value}</div>
-      {sub && <div style={{ fontSize: '0.75rem', color: '#64748b', marginTop: 6 }}>{sub}</div>}
-    </motion.div>
-  );
-}
-
 export default function AdminDashboard() {
   const { toast, showToast } = useToast();
-  const { data: summary, loading, refetch: refetchSummary } = useApi(getDashboardSummary, []);
+  const { data: summary, loading, error, refetch: refetchSummary } = useApi(getDashboardSummary, []);
 
   const [showAdd, setShowAdd] = useState(false);
   const [form, setForm] = useState({ userId: '', name: '', password: '' });
@@ -88,7 +57,11 @@ export default function AdminDashboard() {
   const routeSummary = summary?.routeSummary || [];
   const recentRecords = summary?.recentRecords || [];
 
-  const maxTrendLitres = Math.max(...dailyTrend.map((d) => d.totalLitres || 0), 1);
+  const [days, setDays] = useState(7);
+  const visibleDays = dailyTrend.slice(-days);
+  const maxTrendLitres = Math.max(...visibleDays.flatMap(d => [d.morningLitres || 0, d.eveningLitres || 0]), 1);
+  if (loading && !summary?.today) return <div className="dairy-notice" role="status">Loading collection totals…</div>;
+  if (error) return <div className="dairy-notice" role="alert">Collection totals are unavailable. <button onClick={() => refetchSummary()}>Try again</button></div>;
   const maxRouteQty = Math.max(...routeSummary.map((r) => r.quantity || 0), 1);
 
   return (
@@ -99,10 +72,10 @@ export default function AdminDashboard() {
       <motion.div {...fadeUp(0)} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 12, marginBottom: 20 }}>
         <div>
           <h2 style={{ margin: 0, fontSize: '1.25rem', fontWeight: 800, color: '#0f172a' }}>
-            Dairy Operations &amp; Financial Summary
+            Collection overview
           </h2>
           <p style={{ margin: '3px 0 0', fontSize: '0.82rem', color: '#64748b' }}>
-            Live PostgreSQL metrics across collection shifts, routes, and settlements
+            Milk volumes, vendor activity and settlements
           </p>
         </div>
 
@@ -115,19 +88,19 @@ export default function AdminDashboard() {
               fontSize: '0.82rem', fontWeight: 700, display: 'inline-flex', alignItems: 'center', gap: 6,
             }}
           >
-            <Radio size={15} /> MCU Sync Center
+            <Radio size={15} /> Sync MCU
           </Link>
           <button
             onClick={() => setShowAdd(!showAdd)}
             className="btn-primary"
             style={{ padding: '9px 16px', fontSize: '0.82rem' }}
           >
-            <Plus size={15} /> {showAdd ? 'Cancel' : 'Quick Add Vendor'}
+            <Plus size={15} /> {showAdd ? 'Cancel' : 'Add vendor'}
           </button>
         </div>
       </motion.div>
 
-      {/* Quick Add Vendor Collapsible Form */}
+      {/* Add vendor Collapsible Form */}
       {showAdd && (
         <motion.form
           initial={{ opacity: 0, y: -8 }} animate={{ opacity: 1, y: 0 }}
@@ -164,18 +137,18 @@ export default function AdminDashboard() {
       )}
 
       {/* Primary KPI Grid */}
-      <div className="stat-grid" style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 16, marginBottom: 16 }}>
+      <div className="dairy-metrics" style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 16, marginBottom: 16 }}>
         <StatCard
           iconComponent={Milk}
-          label="Today's Collection"
+          label="Today’s milk"
           value={loading ? '—' : `${fmtNum(today.quantity)} L`}
           sub={`${today.count || 0} entries • ${fmtINR(today.earnings)}`}
-          color="#16A34A"
+          color="#08785d"
           delay={0.02}
         />
         <StatCard
           iconComponent={Sunrise}
-          label="Morning / Evening Today"
+          label="Morning / evening"
           value={loading ? '—' : `${fmtNum(today.morningQuantity)} / ${fmtNum(today.eveningQuantity)} L`}
           sub={`AM: ${today.morningCount || 0} • PM: ${today.eveningCount || 0} shifts`}
           color="#F59E0B"
@@ -183,7 +156,7 @@ export default function AdminDashboard() {
         />
         <StatCard
           iconComponent={Users}
-          label="Active Vendors"
+          label="Active vendors"
           value={loading ? '—' : totals.activeVendors ?? 0}
           sub={`${totals.vendors ?? 0} total • ${totals.routes ?? 0} routes • ${totals.supervisors ?? 0} supervisors`}
           color="#3B82F6"
@@ -191,7 +164,7 @@ export default function AdminDashboard() {
         />
         <StatCard
           iconComponent={Wallet}
-          label="Net Payable Balance"
+          label="Net payable"
           value={loading ? '—' : fmtINR(totals.netPayable)}
           sub={`Gross ${fmtINR(totals.grossEarnings)} − Feed ${fmtINR(totals.cattleFeedDeductions)}`}
           color="#15803D"
@@ -200,18 +173,18 @@ export default function AdminDashboard() {
       </div>
 
       {/* Secondary Operations Strip */}
-      <div className="stat-grid" style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 16, marginBottom: 24 }}>
+      <div className="dairy-metrics secondary" style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 16, marginBottom: 24 }}>
         <StatCard
           iconComponent={Calendar}
-          label="Current Settlement Cycle"
+          label="Settlement cycle"
           value={loading ? '—' : (settlement.label || 'Active Cycle')}
           sub={`${fmtNum(settlement.quantity)} L • ${fmtINR(settlement.earnings)}`}
-          color="#16A34A"
+          color="#08785d"
           delay={0.16}
         />
         <StatCard
           iconComponent={TrendingUp}
-          label="All-Time Milk Volume"
+          label="All-time volume"
           value={loading ? '—' : `${fmtNum(totals.totalMilkLitres)} L`}
           sub={`${totals.totalRecords ?? 0} verified collection records`}
           color="#0284c7"
@@ -219,7 +192,7 @@ export default function AdminDashboard() {
         />
         <StatCard
           iconComponent={Navigation}
-          label="Avg Milk Quality"
+          label="Average quality"
           value={loading ? '—' : `${fmtNum(totals.avgFat, 2)}% FAT`}
           sub={`Avg SNF: ${fmtNum(totals.avgSnf, 2)}%`}
           color="#8b5cf6"
@@ -227,10 +200,10 @@ export default function AdminDashboard() {
         />
         <StatCard
           iconComponent={lastMcu?.lastSuccessfulSync ? CheckCircle2 : AlertCircle}
-          label="Last MCU Sync"
+          label="Last MCU sync"
           value={loading ? '—' : (lastMcu?.lastSuccessfulSync ? new Date(lastMcu.lastSuccessfulSync).toLocaleDateString('en-IN', { day: '2-digit', month: 'short' }) : 'Not Synced')}
           sub={lastMcu ? `${lastMcu.name} (${lastMcu.ipAddress}) • ${lastMcu.autoSyncEnabled ? 'Auto' : 'Manual'}` : 'No DPU device configured'}
-          color={lastMcu?.lastSuccessfulSync ? '#16A34A' : '#64748b'}
+          color={lastMcu?.lastSuccessfulSync ? '#08785d' : '#64748b'}
           delay={0.22}
         />
       </div>
@@ -238,38 +211,41 @@ export default function AdminDashboard() {
       {/* Charts Row: Daily Morning vs Evening & Route Distribution */}
       <div className="chart-grid" style={{ display: 'grid', gridTemplateColumns: '2fr 1fr', gap: 18, marginBottom: 24 }}>
         {/* 14-Day Collection Bar Chart */}
-        <motion.div {...fadeUp(0.24)} style={{ background: 'white', borderRadius: 16, border: '1px solid #e2e8f0', padding: 20 }}>
+        <motion.div {...fadeUp(0.24)} style={{ minWidth: 0, background: 'white', borderRadius: 16, border: '1px solid #e2e8f0', padding: 20 }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16, flexWrap: 'wrap', gap: 8 }}>
             <div>
-              <h3 style={{ margin: 0, fontSize: '0.98rem', fontWeight: 800, color: '#0f172a' }}>Daily Collection Trend (Morning vs Evening)</h3>
+              <h3 style={{ margin: 0, fontSize: '0.98rem', fontWeight: 800, color: '#0f172a' }}>Milk by shift</h3>
               <p style={{ margin: '2px 0 0', fontSize: '0.75rem', color: '#64748b' }}>Actual milk volume in Litres across recent collection dates</p>
             </div>
             <div style={{ display: 'flex', gap: 12, fontSize: '0.72rem', fontWeight: 700, color: '#475569' }}>
               <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
-                <span style={{ width: 9, height: 9, borderRadius: 2, background: '#16A34A' }} /> Morning
+                <span style={{ width: 9, height: 9, borderRadius: 2, background: '#08785d' }} /> Morning
               </span>
               <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
-                <span style={{ width: 9, height: 9, borderRadius: 2, background: '#38bdf8' }} /> Evening
+                <span style={{ width: 9, height: 9, borderRadius: 2, background: '#6691cc' }} /> Evening
               </span>
             </div>
           </div>
 
+          {dailyTrend.length > 7 && <div className="period-switch" role="group" aria-label="Trend period">
+            {[7,14].map(n => <button key={n} aria-pressed={days === n} onClick={() => setDays(n)}>{n} days</button>)}
+          </div>}
           {dailyTrend.length === 0 ? (
             <div style={{ padding: '48px 16px', textAlign: 'center', color: '#94a3b8', fontSize: '0.85rem' }}>
-              No collection trend data available yet.
+              Daily totals will appear after the first collection.
             </div>
           ) : (
-            <div style={{ display: 'flex', alignItems: 'flex-end', gap: 8, height: 180, paddingTop: 12, overflowX: 'auto' }}>
-              {dailyTrend.map((d) => {
+            <div style={{ display: 'flex', alignItems: 'flex-end', gap: 8, height: 192, paddingTop: 12, overflowX: 'auto' }}>
+              {visibleDays.map((d) => {
                 const amH = Math.max(4, Math.round((d.morningLitres / maxTrendLitres) * 130));
                 const pmH = Math.max(4, Math.round((d.eveningLitres / maxTrendLitres) * 130));
                 return (
-                  <div key={d.date} title={`${d.label}: AM ${d.morningLitres}L | PM ${d.eveningLitres}L | ${fmtINR(d.earnings)}`}
-                    style={{ flex: '1 0 36px', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 6 }}>
+                  <div key={d.date} tabIndex={0} title={`${d.label}: AM ${d.morningLitres}L | PM ${d.eveningLitres}L | ${fmtINR(d.earnings)}`}
+                    style={{ flex: '1 0 34px', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 6 }}>
                     <div style={{ fontSize: '0.65rem', fontWeight: 700, color: '#475569' }}>{fmtNum(d.totalLitres, 0)}</div>
                     <div style={{ display: 'flex', alignItems: 'flex-end', gap: 3, height: 132 }}>
-                      <div style={{ width: 12, height: d.morningLitres > 0 ? amH : 2, background: '#16A34A', borderRadius: '4px 4px 0 0' }} />
-                      <div style={{ width: 12, height: d.eveningLitres > 0 ? pmH : 2, background: '#38bdf8', borderRadius: '4px 4px 0 0' }} />
+                      <div style={{ width: 12, height: d.morningLitres > 0 ? amH : 0, background: '#08785d', borderRadius: '4px 4px 0 0' }} />
+                      <div style={{ width: 12, height: d.eveningLitres > 0 ? pmH : 0, background: '#6691cc', borderRadius: '4px 4px 0 0' }} />
                     </div>
                     <div style={{ fontSize: '0.65rem', color: '#64748b', fontWeight: 600, whiteSpace: 'nowrap' }}>{d.label}</div>
                   </div>
@@ -280,16 +256,16 @@ export default function AdminDashboard() {
         </motion.div>
 
         {/* Route-Wise Collection */}
-        <motion.div {...fadeUp(0.26)} style={{ background: 'white', borderRadius: 16, border: '1px solid #e2e8f0', padding: 20 }}>
+        <motion.div {...fadeUp(0.26)} style={{ minWidth: 0, background: 'white', borderRadius: 16, border: '1px solid #e2e8f0', padding: 20 }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 14 }}>
-            <h3 style={{ margin: 0, fontSize: '0.98rem', fontWeight: 800, color: '#0f172a' }}>Route Breakdown</h3>
-            <Link to="/admin/routes" style={{ fontSize: '0.75rem', fontWeight: 700, color: '#16A34A', textDecoration: 'none', display: 'inline-flex', alignItems: 'center', gap: 3 }}>
+            <h3 style={{ margin: 0, fontSize: '0.98rem', fontWeight: 800, color: '#0f172a' }}>Collections by route</h3>
+            <Link to="/admin/routes" style={{ fontSize: '0.75rem', fontWeight: 700, color: '#08785d', textDecoration: 'none', display: 'inline-flex', alignItems: 'center', gap: 3 }}>
               Routes <ArrowUpRight size={13} />
             </Link>
           </div>
           {routeSummary.length === 0 ? (
             <div style={{ padding: '48px 16px', textAlign: 'center', color: '#94a3b8', fontSize: '0.85rem' }}>
-              No route collections found.
+              No milk recorded for these routes yet.
             </div>
           ) : (
             <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
@@ -299,10 +275,10 @@ export default function AdminDashboard() {
                   <div key={r.route}>
                     <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.8rem', fontWeight: 700, color: '#0f172a', marginBottom: 5 }}>
                       <span>{r.route}</span>
-                      <span style={{ color: '#16A34A' }}>{fmtNum(r.quantity)} L</span>
+                      <span style={{ color: '#08785d' }}>{fmtNum(r.quantity)} L</span>
                     </div>
                     <div style={{ height: 8, background: '#f1f5f9', borderRadius: 99, overflow: 'hidden' }}>
-                      <div style={{ width: `${pct}%`, height: '100%', background: '#16A34A', borderRadius: 99 }} />
+                      <div style={{ width: `${pct}%`, height: '100%', background: '#08785d', borderRadius: 99 }} />
                     </div>
                     <div style={{ fontSize: '0.7rem', color: '#64748b', marginTop: 3 }}>
                       {r.count} deliveries • {fmtINR(r.earnings)}
@@ -319,10 +295,10 @@ export default function AdminDashboard() {
       <motion.div {...fadeUp(0.28)} style={{ background: 'white', borderRadius: 16, border: '1px solid #e2e8f0', overflow: 'hidden' }}>
         <div style={{ padding: '16px 20px', borderBottom: '1px solid #f1f5f9', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
           <div>
-            <h3 style={{ margin: 0, fontSize: '0.98rem', fontWeight: 800, color: '#0f172a' }}>Recent Milk Collections</h3>
+            <h3 style={{ margin: 0, fontSize: '0.98rem', fontWeight: 800, color: '#0f172a' }}>Recent collections</h3>
             <p style={{ margin: '2px 0 0', fontSize: '0.75rem', color: '#64748b' }}>Latest 8 milk intake entries across all routes</p>
           </div>
-          <Link to="/supervisor/collection" style={{ fontSize: '0.78rem', fontWeight: 700, color: '#16A34A', textDecoration: 'none', display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+          <Link to="/supervisor/collection" style={{ fontSize: '0.78rem', fontWeight: 700, color: '#08785d', textDecoration: 'none', display: 'inline-flex', alignItems: 'center', gap: 4 }}>
             View Full History <ArrowUpRight size={14} />
           </Link>
         </div>
@@ -364,7 +340,7 @@ export default function AdminDashboard() {
                     </td>
                     <td style={{ fontWeight: 700, color: '#0f172a' }}>{fmtNum(r.quantity, 2)} L</td>
                     <td style={{ fontSize: '0.82rem', color: '#475569' }}>{fmtNum(r.fat, 1)}% / {fmtNum(r.snf, 1)}%</td>
-                    <td style={{ fontWeight: 800, color: '#16A34A' }}>{fmtINR(r.totalPrice)}</td>
+                    <td style={{ fontWeight: 800, color: '#08785d' }}>{fmtINR(r.totalPrice)}</td>
                   </tr>
                 ))
               )}

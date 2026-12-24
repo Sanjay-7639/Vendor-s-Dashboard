@@ -1,9 +1,9 @@
 import { lazy, Suspense } from 'react';
-import { BrowserRouter as Router, Routes, Route, Navigate, Outlet } from 'react-router-dom';
+import { BrowserRouter as Router, Routes, Route, Navigate } from 'react-router-dom';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { PersistentLayout } from './components/Layout/DashboardLayout';
 import ForcePasswordChangeModal from './components/Login/ForcePasswordChangeModal';
-import Login from './components/Login/Login';
+const Login = lazy(() => import('./components/Login/Login'));
 
 // Lazy-loaded pages for route-based code splitting
 const AdminDashboard     = lazy(() => import('./components/Admin/AdminDashboard'));
@@ -40,7 +40,7 @@ const PageLoader = () => (
 // Home redirect based on role
 const HomeRedirect = () => {
   const { user } = useAuth();
-  if (!user) return <Navigate to="/login" replace />;
+  if (!user || !['ADMIN', 'SUPERVISOR', 'VENDOR'].includes(user.role)) return <Navigate to="/login" replace />;
   if (user.role === 'ADMIN')      return <Navigate to="/admin" replace />;
   if (user.role === 'SUPERVISOR') return <Navigate to="/supervisor" replace />;
   return <Navigate to="/vendor" replace />;
@@ -84,7 +84,7 @@ function App() {
     <AuthProvider>
       <Router>
         <Routes>
-          <Route path="/login" element={<Login />} />
+          <Route path="/login" element={<Suspense fallback={<PageLoader />}><Login /></Suspense>} />
 
           {/* Authenticated pages inside persistent sidebar + header shell */}
           <Route element={<PersistentProtectedShell />}>
@@ -131,4 +131,3 @@ function App() {
 }
 
 export default App;
-

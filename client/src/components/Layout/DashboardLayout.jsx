@@ -1,6 +1,6 @@
-import { useState, useEffect, useCallback, useContext } from 'react';
+import { useState, useEffect, useRef, useCallback, useContext } from 'react';
 import { useNavigate, useLocation, Outlet } from 'react-router-dom';
-import { motion, AnimatePresence, MotionConfig } from 'framer-motion';
+import { motion, MotionConfig } from 'framer-motion';
 import {
   Milk, LogOut, Clock, Activity, ChevronLeft, ChevronRight,
   ChevronDown, UserCog, Menu, X
@@ -82,7 +82,12 @@ export function PersistentLayout() {
   const currentNav = navItemsByRole[user?.role] || [];
   const role = roleConfig[user?.role] || roleConfig.VENDOR;
 
-  const [collapsed, setCollapsed] = useState(false);
+  const [compact, setCollapsed] = useState(false);
+  const [mobile, setMobile] = useState(() => matchMedia('(max-width: 768px)').matches);
+  const collapsed = compact && !mobile;
+  const profile = useRef(null);
+  const trigger = useRef(null);
+  const sidebar = useRef(null);
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
   const [titleState, setTitleState] = useState({ path: '', value: '' });
@@ -101,7 +106,48 @@ export function PersistentLayout() {
     navigate('/login');
   };
 
-  const closeSidebar = () => setSidebarOpen(false);
+  const closeSidebar = useCallback(() => {
+    setSidebarOpen(false);
+    requestAnimationFrame(() => trigger.current?.focus());
+  }, [setSidebarOpen]);
+
+  useEffect(() => {
+    const screen = matchMedia('(max-width: 768px)');
+    const resize = () => { setMobile(screen.matches); setSidebarOpen(false); };
+    screen.addEventListener('change', resize);
+    return () => screen.removeEventListener('change', resize);
+  }, []);
+
+  useEffect(() => {
+    if (!sidebarOpen && !profileOpen) return;
+    const dismiss = event => {
+      if (event.key !== 'Escape' && event.type !== 'popstate') return;
+      if (sidebarOpen) closeSidebar();
+      if (profileOpen) {
+        setProfileOpen(false);
+        profile.current?.querySelector('button')?.focus();
+      }
+    };
+    const outside = event => {
+      if (!profile.current?.contains(event.target)) setProfileOpen(false);
+    };
+    if (sidebarOpen) sidebar.current?.querySelector('[aria-current], nav button')?.focus();
+    document.addEventListener('keydown', dismiss);
+    document.addEventListener('pointerdown', outside);
+    window.addEventListener('popstate', dismiss);
+    return () => {
+      document.removeEventListener('keydown', dismiss);
+      document.removeEventListener('pointerdown', outside);
+      window.removeEventListener('popstate', dismiss);
+    };
+  }, [sidebarOpen, profileOpen, closeSidebar]);
+
+  useEffect(() => {
+    document.title = activeTitle + " · Vendor's Dairy";
+    return () => { document.title = "Vendor's Dairy"; };
+  }, [activeTitle]);
+
+  useEffect(() => { window.scrollTo(0, 0); }, [location.pathname]);
 
   return (
     <MotionConfig reducedMotion="user">
@@ -115,7 +161,7 @@ export function PersistentLayout() {
           />
 
           {/* PERSISTENT SIDEBAR */}
-          <aside
+          <aside id="dairy-nav" ref={sidebar} inert={mobile && !sidebarOpen}
             style={{
               width: sidebarWidth,
               background: '#022c22',
@@ -159,6 +205,7 @@ export function PersistentLayout() {
                   </div>
                 )}
               </div>
+              {mobile && <button type="button" className="drawer-close" aria-label="Close menu" onClick={closeSidebar}><X size={20} /></button>}
               {!collapsed && (
                 <button
                   type="button"
@@ -211,13 +258,13 @@ export function PersistentLayout() {
             )}
 
             {/* Grouped Navigation */}
-            <nav style={{ flex: 1, padding: collapsed ? '10px 8px' : '8px 12px', overflowY: 'auto' }}>
+            <nav aria-label="Main" style={{ flex: 1, padding: collapsed ? '10px 8px' : '8px 12px', overflowY: 'auto' }}>
               {currentNav.map((group, gIdx) => (
                 <div key={group.category || gIdx} style={{ marginBottom: 12 }}>
                   {!collapsed && group.category && (
                     <div style={{
                       padding: '6px 12px 4px', fontSize: '0.62rem', fontWeight: 800,
-                      color: 'rgba(255,255,255,0.42)', textTransform: 'uppercase', letterSpacing: '1.1px',
+                      color: '#a2beb6', textTransform: 'uppercase', letterSpacing: '1.1px',
                     }}>
                       {group.category}
                     </div>
@@ -234,7 +281,12 @@ export function PersistentLayout() {
                         title={collapsed ? item.label : undefined}
                         whileHover={{ x: collapsed ? 0 : 3 }}
                         whileTap={{ scale: 0.98 }}
-                        onClick={() => navigate(item.path)}
+                        aria-label={item.label}
+                        aria-current={active ? 'page' : undefined}
+                        onClick={() => {
+                          if (sidebarOpen) closeSidebar();
+                          navigate(item.path);
+                        }}
                         style={{
                           display: 'flex', alignItems: 'center',
                           justifyContent: collapsed ? 'center' : 'flex-start',
@@ -285,26 +337,12 @@ export function PersistentLayout() {
                   </div>
                 </div>
               )}
-              <button
-                type="button"
-                title="Sign Out"
-                onClick={handleLogout}
-                style={{
-                  width: '100%', padding: collapsed ? '9px 0' : '8px 12px',
-                  background: 'rgba(239,68,68,0.1)', border: '1px solid rgba(239,68,68,0.22)',
-                  borderRadius: 10, color: '#fca5a5', fontSize: '0.8rem', fontWeight: 600,
-                  cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 7,
-                }}
-              >
-                <LogOut size={15} />
-                {!collapsed && <span>Sign Out</span>}
-              </button>
             </div>
           </aside>
 
           {/* MAIN CONTENT SHELL */}
           <div
-            className="main-content-mobile"
+            className="main-content-mobile" inert={mobile && sidebarOpen}
             style={{ marginLeft: sidebarWidth, flex: 1, display: 'flex', flexDirection: 'column', minHeight: '100vh', minWidth: 0, transition: 'margin-left 0.22s ease' }}
           >
             {/* PERSISTENT HEADER */}
@@ -324,7 +362,7 @@ export function PersistentLayout() {
                   type="button"
                   className="hamburger-btn"
                   onClick={() => setSidebarOpen(o => !o)}
-                  aria-label="Toggle menu"
+                  aria-label="Toggle menu" ref={trigger} aria-expanded={sidebarOpen} aria-controls="dairy-nav"
                 >
                   {sidebarOpen ? <X size={22} /> : <Menu size={22} />}
                 </button>
@@ -343,8 +381,8 @@ export function PersistentLayout() {
                 <LiveClock />
 
                 {/* Compact Profile Dropdown */}
-                <div style={{ position: 'relative' }}>
-                  <button
+                <div ref={profile} style={{ position: 'relative' }}>
+                  <button aria-label="Account menu" aria-expanded={profileOpen}
                     type="button"
                     onClick={() => setProfileOpen(o => !o)}
                     style={{
@@ -372,7 +410,7 @@ export function PersistentLayout() {
                     }}>
                       <button
                         type="button"
-                        onClick={() => navigate('/profile')}
+                        onClick={() => { setProfileOpen(false); navigate('/profile'); }}
                         style={{
                           width: '100%', padding: '9px 12px', borderRadius: 8, border: 'none',
                           background: 'transparent', textAlign: 'left', cursor: 'pointer',
@@ -399,19 +437,16 @@ export function PersistentLayout() {
             </header>
 
             {/* ANIMATED PAGE CONTENT AREA */}
-            <AnimatePresence mode="wait">
               <motion.main
                 key={location.pathname}
-                initial={{ opacity: 0, y: 10 }}
+                initial={{ opacity: 0.45, y: 6 }}
                 animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0, y: -8 }}
                 transition={{ duration: 0.18, ease: 'easeOut' }}
                 className="page-content-mobile"
                 style={{ flex: 1, padding: '24px 28px', minWidth: 0 }}
               >
                 <Outlet />
               </motion.main>
-            </AnimatePresence>
           </div>
         </div>
       </LayoutShellContext.Provider>
