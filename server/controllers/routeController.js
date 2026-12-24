@@ -1,3 +1,4 @@
+const { centreLabel, routeScope } = require('../utils/centres');
 const prisma = require('../utils/prisma');
 
 const createRoute = async (req, res) => {
@@ -15,12 +16,13 @@ const createRoute = async (req, res) => {
 const getRoutes = async (req, res) => {
   try {
     const routes = await prisma.route.findMany({
+      where: routeScope(req.user),
       include: {
         supervisor: { select: { name: true, userId: true } },
         _count: { select: { vendors: true } }
       }
     });
-    res.json(routes);
+    res.json(routes.map(r => ({ ...r, centreLabel: centreLabel(r.name) })));
   } catch (error) {
     res.status(500).json({ message: 'Error fetching routes', error: error.message });
   }
@@ -61,6 +63,7 @@ const getRouteSummary = async (req, res) => {
   try {
     // Fetch all routes with their vendors and the vendors' milk records
     const routes = await prisma.route.findMany({
+      where: routeScope(req.user),
       include: {
         supervisor: { select: { name: true, userId: true } },
         vendors: {
@@ -96,6 +99,7 @@ const getRouteSummary = async (req, res) => {
       return {
         id: route.id,
         name: route.name,
+        centreLabel: centreLabel(route.name),
         supervisor: route.supervisor,
         totalVendors: route.vendors.length,
         totalDeliveries,
@@ -113,4 +117,3 @@ const getRouteSummary = async (req, res) => {
 };
 
 module.exports = { createRoute, getRoutes, updateRoute, deleteRoute, getRouteSummary };
-

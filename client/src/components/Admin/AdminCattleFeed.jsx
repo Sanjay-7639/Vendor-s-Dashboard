@@ -5,17 +5,15 @@ import DashboardLayout from '../Layout/DashboardLayout';
 import MemberRecordsModal from '../Supervisor/MemberRecordsModal';
 import {
   Package, Users, Search, Filter, Plus, Trash2, Printer,
-  FileText, Calendar, DollarSign, ShoppingBag, Navigation, MapPin, RefreshCw,
+  FileText, Calendar, DollarSign, ShoppingBag, MapPin, RefreshCw,
   AlertCircle, CheckCircle2, X, ChevronDown, UserCheck
 } from 'lucide-react';
 
-export default function AdminCattleFeed() {
+export default function AdminCattleFeed({ routeId }) {
   const [feeds, setFeeds] = useState([]);
   const [vendors, setVendors] = useState([]);
-  const [routes, setRoutes] = useState([]);
   const [loading, setLoading] = useState(true);
   const [searchTerm, setSearchTerm] = useState('');
-  const [selectedRoute, setSelectedRoute] = useState('ALL');
   const [selectedCompany, setSelectedCompany] = useState('ALL');
 
   // Modal State for viewing individual member's records
@@ -39,14 +37,12 @@ export default function AdminCattleFeed() {
   const loadData = async () => {
     setLoading(true);
     try {
-      const [feedRes, vendorRes, routeRes] = await Promise.all([
-        api.get('/cattle-feed'),
-        api.get('/vendors'),
-        api.get('/routes')
+      const [feedRes, vendorRes] = await Promise.all([
+        api.get('/cattle-feed', { params: { routeId } }),
+        api.get('/vendors', { params: { routeId, lookup: 1 } })
       ]);
       setFeeds(Array.isArray(feedRes.data) ? feedRes.data : []);
       setVendors(Array.isArray(vendorRes.data) ? vendorRes.data : []);
-      setRoutes(Array.isArray(routeRes.data) ? routeRes.data : []);
     } catch (err) {
       console.error('Error loading cattle feed data:', err);
     } finally {
@@ -57,7 +53,7 @@ export default function AdminCattleFeed() {
   useEffect(() => {
     const timer = setTimeout(loadData, 0);
     return () => clearTimeout(timer);
-  }, []);
+  }, [routeId]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const showToast = (text, ok = true) => {
     setToastMsg({ text, ok });
@@ -73,7 +69,7 @@ export default function AdminCattleFeed() {
     setAddLoading(true);
     try {
       await api.post('/cattle-feed', {
-        vendorId: addForm.vendorId,
+        vendorId: addForm.vendorId, routeId,
         company: addForm.company,
         quantity: parseFloat(addForm.quantity),
         unitPrice: parseFloat(addForm.unitPrice),
@@ -121,10 +117,9 @@ export default function AdminCattleFeed() {
       company.toLowerCase().includes(searchTerm.toLowerCase()) ||
       notes.toLowerCase().includes(searchTerm.toLowerCase());
 
-    const matchesRoute = selectedRoute === 'ALL' || f.vendor?.route?.id === selectedRoute || f.vendor?.route?.name === selectedRoute;
     const matchesCompany = selectedCompany === 'ALL' || f.company === selectedCompany;
 
-    return matchesSearch && matchesRoute && matchesCompany;
+    return matchesSearch && matchesCompany;
   });
 
   // Calculate summary stats
@@ -138,6 +133,7 @@ export default function AdminCattleFeed() {
     const name = (v.name || '').toLowerCase();
     const memberId = (v.memberId || v.userId || '').toLowerCase();
     const code = (v.userId || '').toLowerCase();
+    if (/^\d+$/.test(search)) return memberId.replace(/^0+(?=\d)/, '') === search.replace(/^0+(?=\d)/, '');
     return name.includes(search) || memberId.includes(search) || code.includes(search);
   });
 
@@ -268,22 +264,6 @@ export default function AdminCattleFeed() {
               className="form-input"
               style={{ paddingLeft: 42, background: '#f8fafc' }}
             />
-          </div>
-
-          {/* Route Filter */}
-          <div style={{ minWidth: 200, display: 'flex', alignItems: 'center', gap: 8 }}>
-            <Navigation size={18} color="#059669" />
-            <select
-              value={selectedRoute}
-              onChange={e => setSelectedRoute(e.target.value)}
-              className="form-input"
-              style={{ cursor: 'pointer', background: '#f8fafc' }}
-            >
-              <option value="ALL">All Collection Routes</option>
-              {routes.map(r => (
-                <option key={r.id} value={r.id}>{r.name}</option>
-              ))}
-            </select>
           </div>
 
           {/* Company Filter */}

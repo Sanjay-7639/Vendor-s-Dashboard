@@ -47,7 +47,7 @@ const getDefaultDates = () => {
   };
 };
 
-export default function AdminReports({ defaultTab = 'shift' }) {
+export default function AdminReports({ routeId, defaultTab = 'shift' }) {
   const { toast, showToast } = useToast();
   const defaults = useMemo(() => getDefaultDates(), []);
 
@@ -84,13 +84,13 @@ export default function AdminReports({ defaultTab = 'shift' }) {
   useEffect(() => {
     if (!needsDirectory) return;
     let current = true;
-    getVendors().then(({ data }) => {
+    getVendors({ routeId, lookup: 1 }).then(({ data }) => {
       if (!current || !Array.isArray(data)) return;
       setVendors(data);
       setSelectedVendorId(id => id || data[0]?.id || '');
     }).catch(() => { if (current) showToast('Unable to load vendors', 'error'); });
     return () => { current = false; };
-  }, [needsDirectory, showToast]);
+  }, [needsDirectory, showToast, routeId]);
 
   const request = useRef(null);
   const fetchReport = useCallback(async () => {
@@ -103,25 +103,25 @@ export default function AdminReports({ defaultTab = 'shift' }) {
       let res;
       switch (activeTab) {
         case 'shift':
-          res = await getShiftReport({ date, shift });
+          res = await getShiftReport({ routeId, date, shift });
           break;
         case 'daily':
-          res = await getDailyReport({ date });
+          res = await getDailyReport({ routeId, date });
           break;
         case '10day':
-          res = await get10DayReport({ startDate });
+          res = await get10DayReport({ routeId, startDate });
           break;
         case 'monthly':
-          res = await getMonthlyReport({ year, month });
+          res = await getMonthlyReport({ routeId, year, month });
           break;
         case 'payment':
-          res = await getPaymentReport({ startDate, endDate });
+          res = await getPaymentReport({ routeId, startDate, endDate });
           break;
         case 'collection':
-          res = await getCollectionReport({ startDate, endDate });
+          res = await getCollectionReport({ routeId, startDate, endDate });
           break;
         case 'outstanding':
-          res = await getOutstandingReport();
+          res = await getOutstandingReport({ routeId });
           break;
         case 'vendor':
           if (!selectedVendorId) {
@@ -129,7 +129,7 @@ export default function AdminReports({ defaultTab = 'shift' }) {
             setLoading(false);
             return;
           }
-          res = await getLedgerReport(selectedVendorId, { startDate, endDate });
+          res = await getLedgerReport(selectedVendorId, { routeId, startDate, endDate });
           break;
         default:
           res = { data: null };
@@ -142,7 +142,7 @@ export default function AdminReports({ defaultTab = 'shift' }) {
     } finally {
       if (id === request.current) setLoading(false);
     }
-  }, [activeTab, date, shift, startDate, endDate, year, month, selectedVendorId, showToast, setPage, setReportData, setLoading]);
+  }, [routeId, activeTab, date, shift, startDate, endDate, year, month, selectedVendorId, showToast, setPage, setReportData, setLoading]);
 
   useEffect(() => {
     const timer = setTimeout(fetchReport, 0);

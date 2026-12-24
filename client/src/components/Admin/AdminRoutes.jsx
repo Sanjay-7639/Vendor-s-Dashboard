@@ -68,10 +68,10 @@ export default function AdminRoutes() {
     const res = await fetch('/api/routes', {
       method:'POST',
       headers:{ 'Content-Type':'application/json', Authorization:`Bearer ${token}` },
-      body: JSON.stringify({ name:form.name, supervisorId:form.supervisorId||undefined }),
+      body: JSON.stringify({ name:form.name, supervisorId:form.supervisorId||null }),
     });
     const d = await res.json();
-    if (res.ok) { showMsg('✅ Route created!'); setAddModal(false); setForm({name:'',supervisorId:''}); load(); }
+    if (res.ok) { showMsg('✅ Centre created!'); setAddModal(false); setForm({name:'',supervisorId:''}); load(); }
     else showMsg(`Error: ${d.message}`, false);
     setSaving(false);
   };
@@ -81,10 +81,10 @@ export default function AdminRoutes() {
     const res = await fetch(`/api/routes/${editRoute.id}`, {
       method:'PUT',
       headers:{ 'Content-Type':'application/json', Authorization:`Bearer ${token}` },
-      body: JSON.stringify({ name:form.name, supervisorId:form.supervisorId||undefined }),
+      body: JSON.stringify({ name:form.name, supervisorId:form.supervisorId||null }),
     });
     const d = await res.json();
-    if (res.ok) { showMsg('✅ Route updated!'); setEditRoute(null); setForm({name:'',supervisorId:''}); load(); }
+    if (res.ok) { showMsg('✅ Centre updated!'); setEditRoute(null); setForm({name:'',supervisorId:''}); load(); }
     else showMsg(`Error: ${d.message}`, false);
     setSaving(false);
   };
@@ -94,7 +94,7 @@ export default function AdminRoutes() {
       method:'DELETE',
       headers:{ Authorization:`Bearer ${token}` },
     });
-    if (res.ok) { showMsg('Route deleted.'); setDeleteRoute(null); load(); }
+    if (res.ok) { showMsg('Centre deleted.'); setDeleteRoute(null); load(); }
     else showMsg('Error deleting route.', false);
   };
 
@@ -104,7 +104,7 @@ export default function AdminRoutes() {
   };
 
   return (
-    <DashboardLayout title="Route Management">
+    <DashboardLayout title="Centre management">
 
       {/* Header */}
       <motion.div {...fadeUp(0)} style={{ display:'flex', justifyContent:'space-between', alignItems:'center', marginBottom:24 }}>
@@ -115,7 +115,7 @@ export default function AdminRoutes() {
           onClick={() => { setAddModal(true); setForm({name:'',supervisorId:''}); }}
           style={{ background:'linear-gradient(135deg,#16a34a,#15803d)', color:'white', border:'none', borderRadius:10, padding:'10px 20px', fontSize:'0.875rem', fontWeight:700, cursor:'pointer', boxShadow:'0 4px 12px rgba(22,163,74,0.3)', display:'flex', alignItems:'center', gap:8 }}
         >
-          <span style={{ fontSize:'1rem' }}>+</span> Add Route
+          <span style={{ fontSize:'1rem' }}>+</span> Add centre
         </motion.button>
       </motion.div>
 
@@ -134,7 +134,7 @@ export default function AdminRoutes() {
         <table style={{ width:'100%', borderCollapse:'collapse' }}>
           <thead>
             <tr style={{ background:'#f8fffe' }}>
-              {['Route Name','Supervisor','Vendors','Status','Actions'].map(h => (
+              {['Centre name','Supervisor','Vendors','Status','Actions'].map(h => (
                 <th key={h} style={{ padding:'13px 22px', textAlign:'left', fontSize:'0.7rem', fontWeight:700, color:'#86a98e', textTransform:'uppercase', letterSpacing:'0.8px', borderBottom:'1px solid #dcfce7' }}>{h}</th>
               ))}
             </tr>
@@ -147,8 +147,8 @@ export default function AdminRoutes() {
             ) : routes.length === 0 ? (
               <tr><td colSpan="5" style={{ padding:'50px', textAlign:'center', color:'#86a98e' }}>
                 <div style={{ fontSize:'2.5rem', marginBottom:12 }}>🗺</div>
-                <div style={{ fontWeight:700, color:'#52525b', marginBottom:6 }}>No routes yet</div>
-                <div style={{ fontSize:'0.85rem' }}>Click "Add Route" to create your first one.</div>
+                <div style={{ fontWeight:700, color:'#52525b', marginBottom:6 }}>No centres yet</div>
+                <div style={{ fontSize:'0.85rem' }}>Click "Add centre" to create your first one.</div>
               </td></tr>
             ) : routes.map((r, i) => (
               <motion.tr key={r.id}
@@ -160,7 +160,7 @@ export default function AdminRoutes() {
                 <td style={{ padding:'16px 22px' }}>
                   <div style={{ display:'flex', alignItems:'center', gap:10 }}>
                     <div style={{ width:36, height:36, borderRadius:10, background:'rgba(22,163,74,0.12)', display:'flex', alignItems:'center', justifyContent:'center', fontSize:'1.1rem', flexShrink:0 }}>🗺</div>
-                    <div style={{ fontWeight:700, color:'#052e16', fontSize:'0.9rem' }}>{r.name}</div>
+                    <div style={{ fontWeight:700, color:'#052e16', fontSize:'0.9rem' }}>{r.centreLabel || r.name}</div>
                   </div>
                 </td>
                 <td style={{ padding:'16px 22px' }}>
@@ -202,11 +202,11 @@ export default function AdminRoutes() {
         </table>
       </motion.div>
 
-      {/* ── Route Total Summary Section ── */}
+      {/* ── Centre totals Section ── */}
       <motion.div {...fadeUp(0.2)} style={{ marginTop: 36 }}>
         <div style={{ display:'flex', alignItems:'center', gap:10, marginBottom:16 }}>
           <div style={{ width:4, height:22, background:'linear-gradient(#16a34a,#15803d)', borderRadius:99 }} />
-          <h3 style={{ margin:0, fontSize:'1rem', fontWeight:800, color:'#052e16' }}>Route Total Summary</h3>
+          <h3 style={{ margin:0, fontSize:'1rem', fontWeight:800, color:'#052e16' }}>Centre totals</h3>
           <span style={{ fontSize:'0.72rem', color:'#86a98e', fontWeight:600 }}>— Aggregated milk collection data per route</span>
         </div>
 
@@ -214,7 +214,7 @@ export default function AdminRoutes() {
           <table style={{ width:'100%', borderCollapse:'collapse' }}>
             <thead>
               <tr style={{ background:'#f0fdf4' }}>
-                {['Route Name','Supervisor','Total Vendors','Total Deliveries','Total Litres','Avg Fat %','Avg SNF %','Total Earnings (₹)'].map(h => (
+                {['Centre name','Supervisor','Total Vendors','Total Deliveries','Total Litres','Avg Fat %','Avg SNF %','Total Earnings (₹)'].map(h => (
                   <th key={h} style={{ padding:'12px 18px', textAlign:'left', fontSize:'0.68rem', fontWeight:700, color:'#16a34a', textTransform:'uppercase', letterSpacing:'0.8px', borderBottom:'1.5px solid #dcfce7', whiteSpace:'nowrap' }}>{h}</th>
                 ))}
               </tr>
@@ -236,7 +236,7 @@ export default function AdminRoutes() {
                   >
                     <td style={{ padding:'14px 18px', fontWeight:700, color:'#052e16', fontSize:'0.875rem' }}>
                       <div style={{ display:'flex', alignItems:'center', gap:8 }}>
-                        <span>🗺</span> {r.name}
+                        <span>🗺</span> {r.centreLabel || r.name}
                       </div>
                     </td>
                     <td style={{ padding:'14px 18px', fontSize:'0.82rem', color:'#334155' }}>
@@ -303,11 +303,11 @@ export default function AdminRoutes() {
 
       {/* ── Add Modal ── */}
       {addModal && (
-        <Modal title="➕ Add New Route" onClose={() => setAddModal(false)}>
+        <Modal title="➕ Add new centre" onClose={() => setAddModal(false)}>
           <form onSubmit={handleAdd} style={{ display:'flex', flexDirection:'column', gap:16 }}>
             <div>
-              <label style={{ display:'block', fontSize:'0.7rem', fontWeight:700, color:'#16a34a', textTransform:'uppercase', letterSpacing:'0.5px', marginBottom:6 }}>Route Name *</label>
-              <input required type="text" placeholder="e.g. Route B-2" value={form.name} onChange={e=>setForm({...form,name:e.target.value})}
+              <label style={{ display:'block', fontSize:'0.7rem', fontWeight:700, color:'#16a34a', textTransform:'uppercase', letterSpacing:'0.5px', marginBottom:6 }}>Centre name *</label>
+              <input required type="text" placeholder="e.g. K50" value={form.name} onChange={e=>setForm({...form,name:e.target.value})}
                 style={{ width:'100%', padding:'11px 14px', border:'1.5px solid #dcfce7', borderRadius:10, fontSize:'0.875rem', outline:'none', fontFamily:'inherit', boxSizing:'border-box' }}
                 onFocus={e=>e.target.style.borderColor='#16a34a'} onBlur={e=>e.target.style.borderColor='#dcfce7'}
               />
@@ -323,7 +323,7 @@ export default function AdminRoutes() {
             <div style={{ display:'flex', gap:10, marginTop:4 }}>
               <motion.button type="submit" whileTap={{ scale:0.97 }} disabled={saving}
                 style={{ flex:1, padding:'12px', background:'linear-gradient(135deg,#16a34a,#15803d)', color:'white', border:'none', borderRadius:10, fontWeight:700, cursor:'pointer', boxShadow:'0 4px 12px rgba(22,163,74,0.3)' }}>
-                {saving ? 'Creating...' : 'Create Route'}
+                {saving ? 'Creating...' : 'Create centre'}
               </motion.button>
               <button type="button" onClick={() => setAddModal(false)}
                 style={{ flex:1, padding:'12px', background:'#f1f5f9', color:'#64748b', border:'none', borderRadius:10, fontWeight:600, cursor:'pointer' }}>
@@ -336,10 +336,10 @@ export default function AdminRoutes() {
 
       {/* ── Edit Modal ── */}
       {editRoute && (
-        <Modal title="✏️ Edit Route" onClose={() => setEditRoute(null)}>
+        <Modal title="✏️ Edit centre" onClose={() => setEditRoute(null)}>
           <form onSubmit={handleEdit} style={{ display:'flex', flexDirection:'column', gap:16 }}>
             <div>
-              <label style={{ display:'block', fontSize:'0.7rem', fontWeight:700, color:'#16a34a', textTransform:'uppercase', letterSpacing:'0.5px', marginBottom:6 }}>Route Name *</label>
+              <label style={{ display:'block', fontSize:'0.7rem', fontWeight:700, color:'#16a34a', textTransform:'uppercase', letterSpacing:'0.5px', marginBottom:6 }}>Centre name *</label>
               <input required type="text" value={form.name} onChange={e=>setForm({...form,name:e.target.value})}
                 style={{ width:'100%', padding:'11px 14px', border:'1.5px solid #dcfce7', borderRadius:10, fontSize:'0.875rem', outline:'none', fontFamily:'inherit', boxSizing:'border-box' }}
                 onFocus={e=>e.target.style.borderColor='#16a34a'} onBlur={e=>e.target.style.borderColor='#dcfce7'}
@@ -369,14 +369,14 @@ export default function AdminRoutes() {
 
       {/* ── Delete Confirm Modal ── */}
       {deleteRoute && (
-        <Modal title="🗑 Delete Route" onClose={() => setDeleteRoute(null)}>
+        <Modal title="🗑 Delete centre" onClose={() => setDeleteRoute(null)}>
           <div style={{ textAlign:'center', padding:'10px 0 6px' }}>
             <div style={{ fontSize:'3rem', marginBottom:14 }}>⚠️</div>
             <p style={{ margin:'0 0 6px', fontWeight:700, color:'#0f172a', fontSize:'0.95rem' }}>
               Delete "{deleteRoute.name}"?
             </p>
             <p style={{ margin:'0 0 22px', color:'#64748b', fontSize:'0.85rem' }}>
-              All vendors on this route will be unassigned. This cannot be undone.
+              All vendors at this centre will be unassigned. This cannot be undone.
             </p>
             <div style={{ display:'flex', gap:10 }}>
               <motion.button whileTap={{ scale:0.97 }} onClick={handleDelete}
@@ -394,3 +394,4 @@ export default function AdminRoutes() {
     </DashboardLayout>
   );
 }
+

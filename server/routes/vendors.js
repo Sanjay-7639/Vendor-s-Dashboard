@@ -17,7 +17,7 @@ const vendorBody = [
 ];
 
 // ─── Supervisors ──────────────────────────────────────────────────────────
-router.get('/supervisors',       auth, authorize(['ADMIN', 'SUPERVISOR']), getSupervisors);
+router.get('/supervisors',       auth, authorize(['ADMIN']), getSupervisors);
 router.post('/supervisors',      auth, authorize(['ADMIN']),               vendorBody, createSupervisor);
 router.put('/supervisors/:id',   auth, authorize(['ADMIN']),               updateSupervisor);
 router.delete('/supervisors/:id', auth, authorize(['ADMIN']),              deleteSupervisor);
@@ -34,4 +34,3 @@ router.delete('/:id',     auth, authorize(['ADMIN']),               deleteVendor
 router.patch('/:id/status', auth, authorize(['ADMIN']),             toggleVendorStatus);
 
 module.exports = router;
-

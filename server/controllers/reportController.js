@@ -1,24 +1,26 @@
 const prisma = require('../utils/prisma');
 
-// ── Helper: build date range ──────────────────────────────────────────────
-const dateRange = (start, end) => ({ gte: new Date(start), lte: new Date(end) });
+const { dateRange, cycleEnd, istDay } = require('../utils/statementDates');
 
 // ── Helper: enforce vendor OR supervisor route scope ───────────────────────
 const getScopedWhere = async (req, extra = {}) => {
   const where = { ...extra };
   if (req.vendorId) {
     where.vendorId = req.vendorId;
-  } else if (req.user && req.user.role === 'SUPERVISOR') {
+  }
+  if (req.user?.role === 'SUPERVISOR') {
     const supervisedRoutes = await prisma.route.findMany({
       where: { supervisorId: req.user.id },
       select: { id: true },
     });
     where.vendor = { routeId: { in: supervisedRoutes.map((r) => r.id) } };
   }
+  if (req.centreId) where.vendor = { routeId: req.centreId, ...(req.user.role === 'SUPERVISOR' && {route:{ supervisorId:req.user.id }}) };
   return where;
 };
 
 const checkSupervisorVendorAccess = async (req, vendor) => {
+  if (req.centreId && vendor?.routeId !== req.centreId) return false;
   if (req.user?.role !== 'SUPERVISOR') return true;
   if (!vendor || !vendor.routeId) return false;
   const route = await prisma.route.findFirst({
@@ -33,9 +35,9 @@ const getShiftReport = async (req, res) => {
   const { date, shift } = req.query;
   if (!date || !shift) return res.status(400).json({ message: 'date and shift are required' });
   try {
-    const start = new Date(date);
-    const end   = new Date(date); end.setDate(end.getDate() + 1);
-    const where = await getScopedWhere(req, { shift, date: { gte: start, lt: end } });
+    const range = dateRange(date, date);
+    if (!range) return res.status(400).json({ message: 'Invalid date' });
+    const where = await getScopedWhere(req, { shift, date: range });
     const records = await prisma.dailyRecord.findMany({
       where,
       include: { vendor: { select: { name: true, userId: true, route: { select: { name: true } } } } },
@@ -54,9 +56,9 @@ const getDailyReport = async (req, res) => {
   const { date } = req.query;
   if (!date) return res.status(400).json({ message: 'date is required' });
   try {
-    const start = new Date(date);
-    const end   = new Date(date); end.setDate(end.getDate() + 1);
-    const where = await getScopedWhere(req, { date: { gte: start, lt: end } });
+    const range = dateRange(date, date);
+    if (!range) return res.status(400).json({ message: 'Invalid date' });
+    const where = await getScopedWhere(req, { date: range });
     const records = await prisma.dailyRecord.findMany({
       where,
       include: { vendor: { select: { name: true, userId: true, route: { select: { name: true } } } } },
@@ -79,9 +81,11 @@ const getWeeklyReport = async (req, res) => {
   const { startDate } = req.query;
   if (!startDate) return res.status(400).json({ message: 'startDate is required' });
   try {
-    const start = new Date(startDate);
-    const end   = new Date(startDate); end.setDate(end.getDate() + 7);
-    const where = await getScopedWhere(req, { date: { gte: start, lt: end } });
+    if (!dateRange(startDate, startDate)) return res.status(400).json({ message: 'Invalid start date' });
+    const end = new Date(startDate);
+    end.setUTCDate(end.getUTCDate() + 6);
+    const range = dateRange(startDate, end.toISOString().slice(0, 10));
+    const where = await getScopedWhere(req, { date: range });
     const records = await prisma.dailyRecord.findMany({
       where,
       include: { vendor: { select: { name: true, userId: true } } },
@@ -89,7 +93,7 @@ const getWeeklyReport = async (req, res) => {
     });
     const byDay = {};
     records.forEach(r => {
-      const day = new Date(r.date).toISOString().split('T')[0];
+      const day = istDay(r.date);
       if (!byDay[day]) byDay[day] = { quantity: 0, earnings: 0, count: 0, records: [] };
       byDay[day].quantity  += r.quantity;
       byDay[day].earnings  += r.totalPrice;
@@ -109,9 +113,9 @@ const get10DayReport = async (req, res) => {
   const { startDate } = req.query;
   if (!startDate) return res.status(400).json({ message: 'startDate is required' });
   try {
-    const start = new Date(startDate);
-    const end   = new Date(startDate); end.setDate(end.getDate() + 10);
-    const where = await getScopedWhere(req, { date: { gte: start, lt: end } });
+    const endDate = cycleEnd(startDate);
+    if (!endDate) return res.status(400).json({ message: 'Invalid start date' });
+    const where = await getScopedWhere(req, { date: dateRange(startDate, endDate) });
     const records = await prisma.dailyRecord.findMany({
       where,
       include: { vendor: { select: { name: true, userId: true, route: { select: { name: true } } } } },
@@ -119,7 +123,7 @@ const get10DayReport = async (req, res) => {
     });
     const totalQty  = records.reduce((a, r) => a + r.quantity,   0);
     const totalEarn = records.reduce((a, r) => a + r.totalPrice, 0);
-    res.json({ startDate, endDate: end.toISOString().split('T')[0], records, totalQty, totalEarn });
+    res.json({ startDate, endDate, records, totalQty, totalEarn });
   } catch (error) {
     res.status(500).json({ message: 'Error generating 10-day report', error: error.message });
   }
@@ -130,9 +134,10 @@ const getMonthlyReport = async (req, res) => {
   const { year, month } = req.query;
   if (!year || !month) return res.status(400).json({ message: 'year and month are required' });
   try {
-    const start = new Date(year, month - 1, 1);
-    const end   = new Date(year, month, 1);
-    const where = await getScopedWhere(req, { date: { gte: start, lt: end } });
+    const prefix = year + '-' + String(month).padStart(2, '0');
+    const range = dateRange(prefix + '-01', cycleEnd(prefix + '-21'));
+    if (!range) return res.status(400).json({ message: 'Invalid month' });
+    const where = await getScopedWhere(req, { date: range });
     const records = await prisma.dailyRecord.findMany({
       where,
       include: { vendor: { select: { name: true, userId: true, route: { select: { name: true } } } } },
@@ -159,7 +164,10 @@ const getVendorReport = async (req, res) => {
       return res.status(403).json({ message: 'Forbidden: Vendor is not on your assigned route.' });
     }
     const where = { vendorId: id };
-    if (startDate && endDate) where.date = dateRange(startDate, endDate);
+    if (startDate || endDate) {
+      where.date = dateRange(startDate, endDate);
+      if (!where.date) return res.status(400).json({ message: 'Choose valid dates in order.' });
+    }
     const records = await prisma.dailyRecord.findMany({
       where,
       orderBy: { date: 'desc' },
@@ -177,7 +185,10 @@ const getPaymentReport = async (req, res) => {
   const { startDate, endDate } = req.query;
   try {
     const where = await getScopedWhere(req);
-    if (startDate && endDate) where.date = dateRange(startDate, endDate);
+    if (startDate || endDate) {
+      where.date = dateRange(startDate, endDate);
+      if (!where.date) return res.status(400).json({ message: 'Choose valid dates in order.' });
+    }
     const records = await prisma.dailyRecord.findMany({
       where,
       include: { vendor: { select: { name: true, userId: true, route: { select: { name: true } } } } },
@@ -202,7 +213,10 @@ const getCollectionReport = async (req, res) => {
   const { startDate, endDate } = req.query;
   try {
     const where = await getScopedWhere(req);
-    if (startDate && endDate) where.date = dateRange(startDate, endDate);
+    if (startDate || endDate) {
+      where.date = dateRange(startDate, endDate);
+      if (!where.date) return res.status(400).json({ message: 'Choose valid dates in order.' });
+    }
     const records = await prisma.dailyRecord.findMany({
       where,
       include: { vendor: { select: { name: true, userId: true, routeId: true, route: { select: { name: true } } } } },
@@ -235,6 +249,7 @@ const getOutstandingReport = async (req, res) => {
       routeFilter = { routeId: { in: supervisedRoutes.map((r) => r.id) } };
     }
 
+    if (req.centreId) routeFilter = { routeId: req.centreId, ...(req.user.role === 'SUPERVISOR' && {route:{ supervisorId:req.user.id }}) };
     const [vendors, milkGroups, feedGroups] = await Promise.all([
       prisma.user.findMany({
         where: { role: 'VENDOR', isActive: true, ...routeFilter },
@@ -243,11 +258,13 @@ const getOutstandingReport = async (req, res) => {
       }),
       prisma.dailyRecord.groupBy({
         by: ['vendorId'],
+        where: { vendor: routeFilter },
         _sum: { quantity: true, totalPrice: true },
         _max: { date: true },
       }),
       prisma.cattleFeed.groupBy({
         by: ['vendorId'],
+        where: { vendor: routeFilter },
         _sum: { totalPrice: true },
       }),
     ]);
@@ -290,7 +307,10 @@ const getLedgerReport = async (req, res) => {
       return res.status(403).json({ message: 'Forbidden: Vendor is not on your assigned route.' });
     }
     const where = { vendorId: id };
-    if (startDate && endDate) where.date = dateRange(startDate, endDate);
+    if (startDate || endDate) {
+      where.date = dateRange(startDate, endDate);
+      if (!where.date) return res.status(400).json({ message: 'Choose valid dates in order.' });
+    }
     const records = await prisma.dailyRecord.findMany({ where, orderBy: { date: 'asc' } });
     let runningTotal = 0;
     const ledger = records.map(r => {

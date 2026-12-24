@@ -1,3 +1,4 @@
+const { dateRange, cycleEnd, istDay } = require('../utils/statementDates');
 const prisma = require('../utils/prisma');
 const { createAuditLog } = require('../middleware/auditLog');
 
@@ -41,36 +42,17 @@ const createRecord = async (req, res) => {
     }
     const effectiveVendorId = vendorId;
 
-    // SUPERVISOR can only create records for vendors assigned to their supervised routes
-    if (req.user.role === 'SUPERVISOR') {
-      const vendorObj = await prisma.user.findUnique({
-        where: { id: effectiveVendorId },
-        select: { id: true, name: true, routeId: true }
-      });
-
-      if (!vendorObj) {
-        return res.status(404).json({ message: 'Vendor not found' });
-      }
-
-      if (!vendorObj.routeId) {
-        return res.status(403).json({
-          message: `Forbidden: Vendor "${vendorObj.name}" is not assigned to any collection route.`
-        });
-      }
-
-      const supervisedRoute = await prisma.route.findFirst({
-        where: {
-          id: vendorObj.routeId,
-          supervisorId: req.user.id
-        }
-      });
-
-      if (!supervisedRoute) {
-        return res.status(403).json({
-          message: `Forbidden: You are only authorized to enter milk records for vendors on your assigned route(s).`
-        });
-      }
+    if (typeof effectiveVendorId !== 'string' || !req.centreId) {
+      return res.status(400).json({ message: 'Select a centre and vendor.' });
     }
+    const member = await prisma.user.findFirst({
+      where: {
+        id: effectiveVendorId, role: 'VENDOR', isActive: true, routeId: req.centreId,
+        ...(req.user.role === 'SUPERVISOR' && { route: { supervisorId: req.user.id } }),
+      },
+      select: { id: true },
+    });
+    if (!member) return res.status(403).json({ message: 'Vendor unavailable at this centre.' });
 
     const q = parseFloat(quantity);
     const f = parseFloat(fat);
@@ -133,26 +115,28 @@ const buildRoleRecordWhere = async (req, extra = {}) => {
   const where = { ...extra };
   if (req.vendorId) {
     where.vendorId = req.vendorId;
-  } else if (req.user && req.user.role === 'SUPERVISOR') {
+  }
+  if (req.user?.role === 'SUPERVISOR') {
     const supervisedRoutes = await prisma.route.findMany({
       where: { supervisorId: req.user.id },
       select: { id: true },
     });
     where.vendor = { routeId: { in: supervisedRoutes.map((r) => r.id) } };
   }
+  if (req.centreId) {
+    where.vendor = { routeId: req.centreId,
+      ...(req.user.role === 'SUPERVISOR' && { route: { supervisorId: req.user.id } }) };
+  }
   return where;
 };
 
 // ── Get all records (ADMIN/SUPERVISOR — or vendor-scoped for VENDOR) ───────
 const getAllRecords = async (req, res) => {
-  const { shift, date, from, to, routeId, limit } = req.query;
+  const { shift, date, from, to, limit } = req.query;
   try {
     const where = await buildRoleRecordWhere(req);
 
     if (shift && shift !== 'ALL') where.shift = shift.toUpperCase();
-    if (routeId && routeId !== 'ALL' && req.user?.role === 'ADMIN') {
-      where.vendor = { ...(where.vendor || {}), routeId };
-    }
     if (date) {
       const start = new Date(date);
       const end   = new Date(date);
@@ -192,7 +176,7 @@ const getVendorRecords = async (req, res) => {
   const vendorId = req.vendorId || req.params.vendorId;
   const { shift } = req.query;
   try {
-    const where = { vendorId };
+    const where = await buildRoleRecordWhere(req, { vendorId });
     if (shift) where.shift = shift;
     const records = await prisma.dailyRecord.findMany({
       where,
@@ -237,16 +221,15 @@ const getStats = async (req, res) => {
 // ── Unified Dashboard Summary (ADMIN / SUPERVISOR / VENDOR) ──────────────
 const getDashboardSummary = async (req, res) => {
   try {
-    const now = new Date();
-    const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-    const tomorrowStart = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1);
-
-    // Current 10-day settlement cycle (1-10, 11-20, 21-end)
-    const dom = now.getDate();
-    const settleStartDay = dom <= 10 ? 1 : dom <= 20 ? 11 : 21;
-    const settleEndDay = dom <= 10 ? 10 : dom <= 20 ? 20 : new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate();
-    const settleStart = new Date(now.getFullYear(), now.getMonth(), settleStartDay);
-    const settleEndExcl = new Date(now.getFullYear(), now.getMonth(), settleEndDay + 1);
+    const day = istDay(new Date());
+    const { gte: todayStart, lt: tomorrowStart } = dateRange(day, day);
+    const dom = Number(day.slice(-2));
+    const startDate = day.slice(0, 8) + (dom <= 10 ? '01' : dom <= 20 ? '11' : '21');
+    const endDate = cycleEnd(startDate);
+    const { gte: settleStart, lt: settleEndExcl } = dateRange(startDate, endDate);
+    const formatDay = date => new Date(date).toLocaleDateString('en-IN', {
+      timeZone: 'Asia/Kolkata', day: '2-digit', month: 'short', year: 'numeric',
+    });
 
     const baseWhere = await buildRoleRecordWhere(req);
     const isAdmin = req.user?.role === 'ADMIN';
@@ -295,8 +278,8 @@ const getDashboardSummary = async (req, res) => {
       isVendor ? Promise.resolve(1) : prisma.user.count({ where: { role: 'VENDOR', isActive: true, ...routeFilter } }),
       isAdmin ? prisma.user.count({ where: { role: 'SUPERVISOR', isActive: true } }) : Promise.resolve(0),
       isVendor ? Promise.resolve(0) : prisma.route.count(isAdmin ? undefined : { where: { supervisorId: req.user.id } }),
-      isVendor ? Promise.resolve([]) : prisma.dpuConfiguration.findMany({ orderBy: { lastSuccessfulSync: 'desc' } }),
-      prisma.dailyRecord.findMany({
+      !isAdmin ? Promise.resolve([]) : prisma.dpuConfiguration.findMany({ orderBy: { lastSuccessfulSync: 'desc' } }),
+      !isVendor ? Promise.resolve([]) : prisma.dailyRecord.findMany({
         where: baseWhere,
         include: {
           vendor: { select: { id: true, userId: true, name: true, route: { select: { name: true } } } },
@@ -378,9 +361,8 @@ const getDashboardSummary = async (req, res) => {
         count: shiftStats.MORNING.count + shiftStats.EVENING.count,
       },
       settlementPeriod: {
-        label: `${settleStart.toLocaleDateString('en-IN', { day: '2-digit', month: 'short' })} – ${new Date(now.getFullYear(), now.getMonth(), settleEndDay).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })}`,
-        startDate: settleStart.toISOString().split('T')[0],
-        endDate: new Date(now.getFullYear(), now.getMonth(), settleEndDay).toISOString().split('T')[0],
+        label: `${formatDay(startDate)} – ${formatDay(endDate)}`,
+        startDate, endDate,
         quantity: settleAgg._sum.quantity || 0,
         earnings: settleAgg._sum.totalPrice || 0,
         count: settleAgg._count || 0,
@@ -416,11 +398,20 @@ const getDashboardSummary = async (req, res) => {
 };
 
 // ── Update record ─────────────────────────────────────────────────────────
+// Recheck the route on the database write, even if ownership changed after lookup.
+const recordKey = (req, id) => ({
+  id,
+  vendor: {
+    ...(req.centreId && { routeId: req.centreId }),
+    ...(req.user.role === 'SUPERVISOR' && { route: { supervisorId: req.user.id } }),
+  },
+});
+
 const updateRecord = async (req, res) => {
   const { id } = req.params;
   const { quantity, fat, snf, shift } = req.body;
   try {
-    const existing = await prisma.dailyRecord.findUnique({ where: { id } });
+    const existing = await prisma.dailyRecord.findUnique({ where: recordKey(req, id) });
     if (!existing) return res.status(404).json({ message: 'Record not found' });
 
     const q = parseFloat(quantity ?? existing.quantity);
@@ -429,7 +420,7 @@ const updateRecord = async (req, res) => {
     const { baseRate, qualityBonus, totalPrice } = await calcPricing(q, f, snfVal);
 
     const updated = await prisma.dailyRecord.update({
-      where: { id },
+      where: recordKey(req, id),
       data: {
         quantity: q,
         fat: f,
@@ -441,6 +432,7 @@ const updateRecord = async (req, res) => {
     await createAuditLog(req, 'UPDATE_RECORD', 'DailyRecord', id, { quantity, fat, snf, shift });
     res.json(updated);
   } catch (error) {
+    if (error.code === 'P2025') return res.status(404).json({ message: 'Record not found' });
     res.status(500).json({ message: 'Error updating record', error: error.message });
   }
 };
@@ -449,13 +441,13 @@ const updateRecord = async (req, res) => {
 const deleteRecord = async (req, res) => {
   const { id } = req.params;
   try {
-    await prisma.dailyRecord.delete({ where: { id } });
+    await prisma.dailyRecord.delete({ where: recordKey(req, id) });
     await createAuditLog(req, 'DELETE_RECORD', 'DailyRecord', id);
     res.json({ message: 'Record deleted successfully' });
   } catch (error) {
+    if (error.code === 'P2025') return res.status(404).json({ message: 'Record not found' });
     res.status(500).json({ message: 'Error deleting record', error: error.message });
   }
 };
 
 module.exports = { createRecord, getVendorRecords, getAllRecords, updateRecord, deleteRecord, getStats, getDashboardSummary };
-

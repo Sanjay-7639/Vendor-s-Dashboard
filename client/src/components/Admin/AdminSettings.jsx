@@ -11,8 +11,6 @@ const TABS = [
   { key: 'RATES',    icon: '🥛', label: 'Milk Rates' },
   { key: 'SHIFTS',   icon: '⏰', label: 'Shift Timings' },
   { key: 'COMPANY',  icon: '🏢', label: 'Company' },
-  { key: 'MCU',      icon: '📡', label: 'MCU / Device' },
-  { key: 'GSM',      icon: '📶', label: 'GSM / GPRS' },
   { key: 'PAYMENT',  icon: '💳', label: 'Payment Rules' },
   { key: 'SECURITY', icon: '🔒', label: 'Security' },
   { key: 'BACKUP',   icon: '💾', label: 'Backup' },
@@ -40,19 +38,6 @@ const FIELDS = {
     { key: 'company_phone',   label: 'Phone',           type: 'text' },
     { key: 'company_email',   label: 'Email',           type: 'email' },
     { key: 'gst_number',      label: 'GST Number',      type: 'text' },
-  ],
-  MCU: [
-    { key: 'mcu_ip',       label: 'MCU IP Address',  type: 'text',   hint: 'IP of the Milk Collection Unit device' },
-    { key: 'mcu_port',     label: 'MCU Port',         type: 'number', hint: 'Communication port (default: 9999)' },
-    { key: 'mcu_baudrate', label: 'Baud Rate',        type: 'number', hint: 'Serial baud rate (e.g. 9600)' },
-    { key: 'mcu_timeout',  label: 'Timeout (seconds)',type: 'number' },
-    { key: 'mcu_enabled',  label: 'MCU Enabled',      type: 'select', options: ['true', 'false'] },
-  ],
-  GSM: [
-    { key: 'gsm_apn',      label: 'GSM APN',       type: 'text', hint: 'Access Point Name for GPRS connection' },
-    { key: 'gsm_username', label: 'GSM Username',   type: 'text' },
-    { key: 'gsm_password', label: 'GSM Password',   type: 'password' },
-    { key: 'gsm_enabled',  label: 'GSM Enabled',    type: 'select', options: ['true', 'false'] },
   ],
   PAYMENT: [
     { key: 'payment_cycle',   label: 'Payment Cycle',      type: 'select', options: ['DAILY', 'WEEKLY', 'MONTHLY'] },

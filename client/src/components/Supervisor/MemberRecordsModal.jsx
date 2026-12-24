@@ -21,13 +21,14 @@ export default function MemberRecordsModal({ vendor, onClose }) {
   const [, setFeedMsg] = useState({ text: '', ok: true });
 
   const vendorId = vendor?.id;
+  const routeId = vendor?.routeId || vendor?.route?.id;
   const loadAllMemberData = useCallback(async () => {
     if (!vendorId) return;
     setLoading(true);
     try {
       const [recRes, feedRes] = await Promise.all([
-        api.get(`/records?vendorId=${vendorId}`),
-        api.get(`/cattle-feed?vendorId=${vendorId}`).catch(() => ({ data: [] }))
+        api.get('/records', { params: { vendorId, routeId } }),
+        api.get('/cattle-feed', { params: { vendorId, routeId } }).catch(() => ({ data: [] }))
       ]);
       setRecords(Array.isArray(recRes.data) ? recRes.data : []);
       setCattleFeeds(Array.isArray(feedRes.data) ? feedRes.data : []);
@@ -38,7 +39,7 @@ export default function MemberRecordsModal({ vendor, onClose }) {
     } finally {
       setLoading(false);
     }
-  }, [vendorId]);
+  }, [vendorId, routeId]);
 
   useEffect(() => {
     const timer = setTimeout(loadAllMemberData, 0);
@@ -51,7 +52,7 @@ export default function MemberRecordsModal({ vendor, onClose }) {
     setFeedMsg({ text: '', ok: true });
     try {
       await api.post('/cattle-feed', {
-        vendorId: vendor.id,
+        vendorId: vendor.id, routeId,
         company: feedForm.company,
         quantity: parseFloat(feedForm.quantity),
         unitPrice: parseFloat(feedForm.unitPrice),

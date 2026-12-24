@@ -1,3 +1,4 @@
+const { memberKey, routeScope } = require('../utils/centres');
 const prisma = require('../utils/prisma');
 const bcrypt = require('bcryptjs');
 const { createAuditLog } = require('../middleware/auditLog');
@@ -15,15 +16,19 @@ const getVendors = async (req, res) => {
   try {
     let whereClause = { role: 'VENDOR' };
 
-    // If request comes from a SUPERVISOR, restrict vendors to those belonging to routes assigned to this supervisor
-    if (req.user && req.user.role === 'SUPERVISOR') {
-      const supervisedRoutes = await prisma.route.findMany({
-        where: { supervisorId: req.user.id },
-        select: { id: true },
+    if (req.user.role === 'SUPERVISOR') whereClause.route = routeScope(req.user);
+    const { routeId } = req.query;
+    if (routeId) {
+      if (typeof routeId !== 'string') return res.sendStatus(400);
+      whereClause.routeId = routeId === 'UNASSIGNED' && req.user.role === 'ADMIN' ? null : routeId;
+    }
+    if (req.query.lookup === '1') {
+      const rows = await prisma.user.findMany({
+        where: whereClause, orderBy: { userId: 'asc' },
+        select: { id:true, name:true, memberId:true, userId:true, routeId:true, isActive:true,
+          route:{ select:{ id:true, name:true } } },
       });
-      const supervisedRouteIds = supervisedRoutes.map(r => r.id);
-
-      whereClause.routeId = { in: supervisedRouteIds };
+      return res.json(rows);
     }
 
     const vendors = await prisma.user.findMany({
@@ -32,7 +37,7 @@ const getVendors = async (req, res) => {
       orderBy: { userId: 'asc' },
     });
 
-    const safeVendors = vendors.map(({ password: _, bankDetails, ...v }) => {
+    const safeVendors = vendors.map(({ password: _, resetToken, resetTokenExpires, bankDetails, ...v }) => {
       let safeBank = null;
       if (bankDetails) {
         let plainAccount = '';
@@ -61,19 +66,31 @@ const getVendors = async (req, res) => {
   }
 };
 
+async function duplicateMember(routeId, value, exclude) {
+  const key = memberKey(value);
+  if (!routeId || !key) return false;
+  const members = await prisma.user.findMany({
+    where: { role: 'VENDOR', routeId, ...(exclude && { id: { not: exclude } }) },
+    select: { memberId: true },
+  });
+  return members.some(m => memberKey(m.memberId) === key);
+}
+
 const createVendor = async (req, res) => {
   let { userId, memberId, name, password, contact, address, routeId } = req.body;
   try {
-    let routePrefix = '';
-    if (routeId) {
-      const routeObj = await prisma.route.findUnique({ where: { id: routeId } });
-      if (routeObj) routePrefix = getRoutePrefix(routeObj.name);
-    }
+    if (typeof routeId !== 'string' || !routeId) return res.status(400).json({ message: 'Select a centre.' });
+    const routeObj = await prisma.route.findFirst({ where: { id: routeId, ...routeScope(req.user) } });
+    if (!routeObj) return res.sendStatus(403);
+    const routePrefix = getRoutePrefix(routeObj.name);
 
     const rawId = memberId || userId || '1';
     const finalUserId = formatVendorCode(rawId, routePrefix);
     const finalMemberId = memberId || extractMemberId(rawId) || undefined;
 
+    if (await duplicateMember(routeId, finalMemberId)) {
+      return res.status(409).json({ message: 'Member ID already exists at this centre.' });
+    }
     const isDefaultPass = (!password || password === '123456');
     const hashed = await bcrypt.hash(password || '123456', 10);
     const vendor = await prisma.user.create({
@@ -105,13 +122,18 @@ const updateVendor = async (req, res) => {
   const { id } = req.params;
   const { name, contact, address, routeId, memberId, userId, bankDetails } = req.body;
   try {
-    const existing = await prisma.user.findUnique({ where: { id } });
+    const scope = req.user.role === 'SUPERVISOR' ? { route: routeScope(req.user) } : {};
+    const existing = await prisma.user.findFirst({ where: { id, role: 'VENDOR', ...scope } });
+    if (req.user.role === 'SUPERVISOR' && (!existing || (routeId !== undefined && routeId !== existing.routeId))) {
+      return res.status(403).json({ message: 'Supervisors cannot move vendors between centres.' });
+    }
     if (!existing) return res.status(404).json({ message: 'Vendor not found' });
 
-    let finalUserId = userId;
+    let finalUserId;
     let finalMemberId = memberId;
 
-    if (routeId !== undefined || userId || memberId) {
+    if ((routeId !== undefined && routeId !== existing.routeId) ||
+        (userId && userId !== existing.userId) || (memberId && memberId !== existing.memberId)) {
       const effectiveRouteId = routeId !== undefined ? routeId : existing.routeId;
       let routePrefix = '';
       if (effectiveRouteId) {
@@ -119,20 +141,23 @@ const updateVendor = async (req, res) => {
         if (routeObj) routePrefix = getRoutePrefix(routeObj.name);
       }
 
-      const rawId = memberId || userId || existing.memberId || existing.userId;
+      const rawId = memberId || (userId !== existing.userId && userId) || existing.memberId || existing.userId;
       if (rawId) {
         finalUserId = formatVendorCode(rawId, routePrefix);
         finalMemberId = memberId || extractMemberId(rawId) || existing.memberId;
       }
     }
 
+    if (await duplicateMember(routeId ?? existing.routeId, finalMemberId, id)) {
+      return res.status(409).json({ message: 'Member ID already exists at this centre.' });
+    }
     const updated = await prisma.user.update({
-      where: { id },
+      where: { id, role: 'VENDOR', ...scope },
       data: {
         name,
         contact,
         address,
-        routeId: routeId || null,
+        ...(routeId !== undefined && { routeId: routeId || null }),
         ...(finalMemberId !== undefined && { memberId: finalMemberId }),
         ...(finalUserId && { userId: finalUserId }),
       },
@@ -441,5 +466,3 @@ module.exports = {
   getSupervisors, createSupervisor, updateSupervisor, deleteSupervisor,
   bulkImportPreview, bulkImportCommit,
 };
-
-

@@ -74,16 +74,15 @@ const labelStyle = {
 const emptyForm = { userId: '', name: '', password: '', contact: '', address: '', routeId: '' };
 
 /* ══════════════════════════════════════════════════════════════════════════ */
-export default function AdminVendors() {
+export default function AdminVendors({ routeId, centreName }) {
   const navigate = useNavigate();
   const { user } = useAuth();
   const isAdmin = user.role === 'ADMIN';
-  const { data: vendors = [], loading, refetch }       = useApi(getVendors, []);
+  const { data: vendors = [], loading, refetch }       = useApi(() => getVendors({ routeId }), [routeId]);
   const { data: routes  = [] }                          = useApi(getRoutes, []);
   const { toast, showToast }                            = useToast();
 
   const [search,              setSearch]              = useState('');
-  const [selectedRouteFilter, setSelectedRouteFilter] = useState('ALL');
   const [addModal,            setAddModal]            = useState(false);
   const [editItem,            setEditItem]            = useState(null);
   const [deleteItem,          setDeleteItem]          = useState(null);
@@ -97,15 +96,9 @@ export default function AdminVendors() {
   const [saving,              setSaving]              = useState(false);
 
   const filtered = (vendors || []).filter(v => {
-    if (selectedRouteFilter !== 'ALL') {
-      if (selectedRouteFilter === 'UNASSIGNED') {
-        if (v.routeId || v.route?.id) return false;
-      } else {
-        if (v.routeId !== selectedRouteFilter && v.route?.id !== selectedRouteFilter && v.route?.name !== selectedRouteFilter) return false;
-      }
-    }
     if (search) {
-      const q = search.toLowerCase();
+      const q = search.trim().toLowerCase();
+      if (/^\d{1,7}$/.test(q)) return String(v.memberId || v.userId).replace(/^0+(?=\d)/, '') === q.replace(/^0+(?=\d)/, '');
       return (
         v.name?.toLowerCase().includes(q) ||
         v.userId?.toLowerCase().includes(q) ||
@@ -273,36 +266,6 @@ export default function AdminVendors() {
             style={{ padding: '10px 16px', border: '1.5px solid #dcfce7', borderRadius: 12, fontSize: '0.875rem', outline: 'none', width: 280, fontFamily: 'inherit', background: 'white' }}
           />
 
-          {/* Route Filter Dropdown */}
-          <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-            <span style={{ fontSize: '0.78rem', fontWeight: 700, color: '#16a34a', textTransform: 'uppercase', letterSpacing: '0.5px' }}>Route:</span>
-            <select
-              value={selectedRouteFilter}
-              onChange={e => setSelectedRouteFilter(e.target.value)}
-              style={{
-                padding: '10px 14px',
-                border: '1.5px solid #dcfce7',
-                borderRadius: 12,
-                fontSize: '0.875rem',
-                fontWeight: 700,
-                color: '#052e16',
-                outline: 'none',
-                background: 'white',
-                cursor: 'pointer',
-              }}
-            >
-              <option value="ALL">🌐 All Routes ({vendors.length})</option>
-              {routes.map(r => {
-                const count = vendors.filter(v => v.routeId === r.id || v.route?.id === r.id || v.route?.name === r.name).length;
-                return (
-                  <option key={r.id} value={r.id}>
-                    🗺️ {r.name} ({count})
-                  </option>
-                );
-              })}
-              <option value="UNASSIGNED">⚠️ Unassigned Route ({vendors.filter(v => !v.routeId && !v.route).length})</option>
-            </select>
-          </div>
         </div>
 
         <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
@@ -324,7 +287,8 @@ export default function AdminVendors() {
           </>}
           <motion.button
             whileHover={{ scale: 1.03 }} whileTap={{ scale: 0.97 }}
-            onClick={() => { setAddModal(true); setForm(emptyForm); }}
+            disabled={routeId === 'UNASSIGNED'}
+            onClick={() => { setAddModal(true); setForm({ ...emptyForm, routeId }); }}
             style={{ background: 'linear-gradient(135deg,#16a34a,#15803d)', color: 'white', border: 'none', borderRadius: 10, padding: '10px 20px', fontSize: '0.875rem', fontWeight: 700, cursor: 'pointer', boxShadow: '0 4px 12px rgba(22,163,74,0.3)' }}
           >
             + Add Vendor
@@ -337,44 +301,8 @@ export default function AdminVendors() {
         <div style={{ padding: '16px 24px', borderBottom: '1px solid #f0fdf4', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 12 }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
             <h3 style={{ margin: 0, fontWeight: 700, color: '#052e16' }}>
-              {selectedRouteFilter === 'ALL'
-                ? 'All Vendors'
-                : selectedRouteFilter === 'UNASSIGNED'
-                ? 'Unassigned Vendors'
-                : `Vendors on Route: ${routes.find(r => r.id === selectedRouteFilter)?.name || selectedRouteFilter}`}
+              {centreName}
             </h3>
-
-            {/* Quick Route Filter Pills */}
-            <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-              <button
-                onClick={() => setSelectedRouteFilter('ALL')}
-                style={{
-                  padding: '4px 10px', borderRadius: 99, fontSize: '0.72rem', fontWeight: 700, cursor: 'pointer',
-                  border: selectedRouteFilter === 'ALL' ? '1.5px solid #16a34a' : '1px solid #e2e8f0',
-                  background: selectedRouteFilter === 'ALL' ? '#dcfce7' : '#f8fafc',
-                  color: selectedRouteFilter === 'ALL' ? '#166534' : '#64748b',
-                }}
-              >
-                All ({vendors.length})
-              </button>
-              {routes.map(r => {
-                const count = vendors.filter(v => v.routeId === r.id || v.route?.id === r.id || v.route?.name === r.name).length;
-                return (
-                  <button
-                    key={r.id}
-                    onClick={() => setSelectedRouteFilter(r.id)}
-                    style={{
-                      padding: '4px 10px', borderRadius: 99, fontSize: '0.72rem', fontWeight: 700, cursor: 'pointer',
-                      border: selectedRouteFilter === r.id ? '1.5px solid #6d28d9' : '1px solid #e2e8f0',
-                      background: selectedRouteFilter === r.id ? '#ede9fe' : '#f8fafc',
-                      color: selectedRouteFilter === r.id ? '#6d28d9' : '#64748b',
-                    }}
-                  >
-                    🗺️ {r.name} ({count})
-                  </button>
-                );
-              })}
-            </div>
           </div>
 
           <span style={{ background: '#dcfce7', color: '#16a34a', padding: '4px 12px', borderRadius: 99, fontSize: '0.75rem', fontWeight: 700 }}>
@@ -452,7 +380,7 @@ export default function AdminVendors() {
                   </td>
                   <td style={{ padding: '14px 20px' }}>
                     <div style={{ display: 'flex', gap: 6 }}>
-                      <motion.button whileTap={{ scale: 0.95 }} onClick={() => setRecordsVendor(v)}
+                      <motion.button whileTap={{ scale: 0.95 }} disabled={!v.routeId} onClick={() => setRecordsVendor(v)}
                         style={{ padding: '5px 12px', background: '#ecfdf5', color: '#047857', border: '1px solid #a7f3d0', borderRadius: 7, fontSize: '0.75rem', fontWeight: 700, cursor: 'pointer' }}>
                         📜 Records
                       </motion.button>
@@ -499,19 +427,7 @@ export default function AdminVendors() {
                 />
               </div>
             ))}
-            <div>
-              <label style={labelStyle}>Assign Route (Optional)</label>
-              <select
-                value={form.routeId}
-                onChange={e => setForm({ ...form, routeId: e.target.value })}
-                style={{ ...fieldStyle, background: 'white', cursor: 'pointer' }}
-              >
-                <option value="">— No route —</option>
-                {(routes || []).map(r => (
-                  <option key={r.id} value={r.id}>{r.name}{r.supervisor ? ` (${r.supervisor.name})` : ''}</option>
-                ))}
-              </select>
-            </div>
+            <p>Centre · {centreName}</p>
             <div style={{ display: 'flex', gap: 10, marginTop: 4 }}>
               <motion.button type="submit" whileTap={{ scale: 0.97 }} disabled={saving}
                 style={{ flex: 1, padding: 12, background: 'linear-gradient(135deg,#16a34a,#15803d)', color: 'white', border: 'none', borderRadius: 10, fontWeight: 700, cursor: 'pointer' }}>
@@ -582,15 +498,15 @@ export default function AdminVendors() {
                     />
                   </div>
                   <div>
-                    <label style={labelStyle}>Assigned Route</label>
+                    <label style={labelStyle}>Assigned centre</label>
                     <select
-                      value={form.routeId}
+                      disabled={!isAdmin} value={form.routeId}
                       onChange={e => setForm({ ...form, routeId: e.target.value })}
                       style={{ ...fieldStyle, background: 'white', cursor: 'pointer' }}
                     >
                       <option value="">— No route —</option>
                       {(routes || []).map(r => (
-                        <option key={r.id} value={r.id}>{r.name}{r.supervisor ? ` (${r.supervisor.name})` : ''}</option>
+                        <option key={r.id} value={r.id}>{r.centreLabel || r.name}{r.supervisor ? ` (${r.supervisor.name})` : ''}</option>
                       ))}
                     </select>
                   </div>
