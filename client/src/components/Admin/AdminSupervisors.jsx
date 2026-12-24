@@ -2,7 +2,8 @@ import { useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import DashboardLayout from '../Layout/DashboardLayout';
 import useApi from '../../hooks/useApi';
-import useToast, { Toast } from '../../hooks/useToast';
+import useToast from '../../hooks/useToast';
+import { Toast } from '../Common/ToastBanner';
 import { getSupervisors, createSupervisor, updateSupervisor, deleteSupervisor } from '../../services/vendorService';
 import { resetPassword } from '../../services/authService';
 

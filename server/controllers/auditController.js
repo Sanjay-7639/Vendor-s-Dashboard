@@ -6,7 +6,7 @@ const getAuditLogs = async (req, res) => {
   try {
     const where = {};
     if (userId) where.userId = userId;
-    if (action) where.action = { contains: action };
+    if (action) where.action = { contains: action, mode: 'insensitive' };
     if (entity) where.entity = entity;
 
     const [logs, total] = await Promise.all([

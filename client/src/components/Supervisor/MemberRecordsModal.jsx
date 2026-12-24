@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import api from '../../services/api';
 import PrintableVendorStatement from '../Vendor/PrintableVendorStatement';
@@ -12,15 +12,15 @@ export default function MemberRecordsModal({ vendor, onClose }) {
   const [cattleFeeds, setCattleFeeds] = useState([]);
   const [loading, setLoading] = useState(true);
   const [activeTab, setActiveTab] = useState('COLLECTIONS'); // COLLECTIONS | CATTLE_FEED
-  const [shiftFilter, setShiftFilter] = useState('ALL');
+  const [shiftFilter] = useState('ALL');
 
   // Add Cattle Feed Form state
   const [showAddFeed, setShowAddFeed] = useState(false);
   const [feedForm, setFeedForm] = useState({ company: '', quantity: '', unitPrice: '', notes: '' });
   const [feedLoading, setFeedLoading] = useState(false);
-  const [feedMsg, setFeedMsg] = useState({ text: '', ok: true });
+  const [, setFeedMsg] = useState({ text: '', ok: true });
 
-  const loadAllMemberData = async () => {
+  const loadAllMemberData = useCallback(async () => {
     if (!vendor?.id) return;
     setLoading(true);
     try {
@@ -37,11 +37,11 @@ export default function MemberRecordsModal({ vendor, onClose }) {
     } finally {
       setLoading(false);
     }
-  };
+  }, [vendor?.id]);
 
   useEffect(() => {
     loadAllMemberData();
-  }, [vendor]);
+  }, [loadAllMemberData]);
 
   const handleCreateFeed = async (e) => {
     e.preventDefault();
@@ -71,7 +71,7 @@ export default function MemberRecordsModal({ vendor, onClose }) {
     try {
       await api.delete(`/cattle-feed/${feedId}`);
       loadAllMemberData();
-    } catch (err) {
+    } catch {
       alert('Error deleting cattle feed entry');
     }
   };

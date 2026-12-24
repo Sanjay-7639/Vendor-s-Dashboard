@@ -133,6 +133,7 @@ const { scanConnectedDrives, processExternalDriveImport } = require('../services
 const { createAuditLog } = require('../middleware/auditLog');
 const { detectAndParse } = require('../services/dpuParserService');
 const { validateAndPreview, calculateFileHash } = require('../services/dpuValidationService');
+const { triggerShiftBackup } = require('../utils/backupTrigger');
 
 // Manual fetch trigger
 const fetchRecords = async (req, res) => {
@@ -172,6 +173,7 @@ const importExternalDrive = async (req, res) => {
         rejectedCount: summary.rejectedCount,
         fileName: summary.fileName,
       });
+      triggerShiftBackup('pendrive-import');
     }
 
     res.json(summary);
@@ -201,7 +203,7 @@ const uploadPreview = async (req, res) => {
     }
 
     const fileHash = calculateFileHash(fileContent);
-    const { parserUsed, records } = detectAndParse(fileContent, fileName || 'upload.txt', mimeType || '');
+    const { parserUsed, records, isEncrypted } = detectAndParse(fileContent, fileName || 'upload.txt', mimeType || '');
 
     if (records.length === 0) {
       return res.json({
@@ -212,6 +214,20 @@ const uploadPreview = async (req, res) => {
         rows: [],
         summary: { totalRows: 0, validCount: 0, invalidCount: 0, duplicateCount: 0, totalQuantity: 0, totalAmount: 0 },
         message: 'No valid records could be extracted from this file format.',
+      });
+    }
+
+    if (isEncrypted || records[0].isEncrypted) {
+      return res.json({
+        parserUsed,
+        isEncrypted: true,
+        fileHash,
+        fileName: fileName || 'upload.txt',
+        fileSize: fileSize || fileContent.length,
+        records,
+        rows: records,
+        summary: { totalRows: records.length, validCount: 0, invalidCount: 0, duplicateCount: 0, totalQuantity: 0, totalAmount: 0 },
+        message: 'Encrypted Everest DPU file (.eip) detected. Please assign vendor numbers to database vendors.',
       });
     }
 
@@ -306,6 +322,10 @@ const uploadCommit = async (req, res) => {
       rejectedCount,
       fileName,
     });
+
+    if (importedCount > 0) {
+      triggerShiftBackup('mcu-file-upload');
+    }
 
     res.json({
       success: true,

@@ -97,7 +97,7 @@ export default function AdminCattleFeed() {
       await api.delete(`/cattle-feed/${id}`);
       showToast(`Deleted cattle feed record for ${vendorName}`);
       loadData();
-    } catch (err) {
+    } catch {
       showToast('Error deleting cattle feed entry', false);
     }
   };
@@ -110,7 +110,6 @@ export default function AdminCattleFeed() {
     const vName = f.vendor?.name || '';
     const vMemberId = f.vendor?.memberId || f.vendor?.userId || '';
     const vCode = f.vendor?.userId || '';
-    const rName = f.vendor?.route?.name || '';
     const company = f.company || '';
     const notes = f.notes || '';
 

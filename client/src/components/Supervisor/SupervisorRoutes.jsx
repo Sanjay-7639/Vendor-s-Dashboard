@@ -3,7 +3,7 @@ import { motion } from 'framer-motion';
 import DashboardLayout from '../Layout/DashboardLayout';
 import { useAuth } from '../../context/AuthContext';
 import api from '../../services/api';
-import { MapPin, UserCheck, Sun, Moon, Clock, Shield } from 'lucide-react';
+import { MapPin, UserCheck, Sun, Moon, Clock } from 'lucide-react';
 
 const fadeUp = (d = 0) => ({
   initial: { opacity: 0, y: 20 },
@@ -36,7 +36,7 @@ export default function SupervisorRoutes() {
 
   return (
     <DashboardLayout title="My Routes & Schedule">
-      <motion.div {...fadeUp(0)} style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 20, marginBottom: 24 }}>
+      <motion.div {...fadeUp(0)} className="two-col-grid" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 20, marginBottom: 24 }}>
         <div style={{ background: 'white', borderRadius: 20, border: '1px solid #e2e8f0', padding: 26, boxShadow: '0 4px 16px rgba(0,0,0,0.03)' }}>
           <div style={{ width: 50, height: 50, borderRadius: 16, background: 'rgba(16,185,129,0.12)', color: '#059669', display: 'flex', alignItems: 'center', justifyContent: 'center', marginBottom: 16 }}>
             <MapPin size={26} />

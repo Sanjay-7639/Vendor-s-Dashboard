@@ -35,11 +35,11 @@ const calcPricing = async (quantity, fat, snf) => {
 const createRecord = async (req, res) => {
   const { vendorId, quantity, fat, snf, shift } = req.body;
   try {
-    // VENDOR can only create records for themselves
-    const effectiveVendorId = req.user.role === 'VENDOR' ? req.user.id : vendorId;
-    if (req.user.role === 'VENDOR' && vendorId && vendorId !== req.user.id) {
-      return res.status(403).json({ message: 'Forbidden: Cannot create record for another vendor' });
+    // Defense-in-depth: VENDOR has strictly read-only access to milk records
+    if (req.user.role === 'VENDOR') {
+      return res.status(403).json({ message: 'Forbidden: Vendors have strictly read-only access.' });
     }
+    const effectiveVendorId = vendorId;
 
     // SUPERVISOR can only create records for vendors assigned to their supervised routes
     if (req.user.role === 'SUPERVISOR') {
@@ -128,39 +128,57 @@ const createRecord = async (req, res) => {
   }
 };
 
+// ── Helper: build role-scoped DailyRecord filter ──────────────────────────
+const buildRoleRecordWhere = async (req, extra = {}) => {
+  const where = { ...extra };
+  if (req.vendorId) {
+    where.vendorId = req.vendorId;
+  } else if (req.user && req.user.role === 'SUPERVISOR') {
+    const supervisedRoutes = await prisma.route.findMany({
+      where: { supervisorId: req.user.id },
+      select: { id: true },
+    });
+    where.vendor = { routeId: { in: supervisedRoutes.map((r) => r.id) } };
+  }
+  return where;
+};
+
 // ── Get all records (ADMIN/SUPERVISOR — or vendor-scoped for VENDOR) ───────
 const getAllRecords = async (req, res) => {
-  const { shift, date } = req.query;
-  // req.vendorId set by vendorScope middleware
-  const vendorId = req.vendorId;
+  const { shift, date, from, to, routeId, limit } = req.query;
   try {
-    const where = {};
-    if (vendorId) where.vendorId = vendorId;
+    const where = await buildRoleRecordWhere(req);
 
-    if (req.user && req.user.role === 'SUPERVISOR') {
-      const supervisedRoutes = await prisma.route.findMany({
-        where: { supervisorId: req.user.id },
-        select: { id: true }
-      });
-      const supervisedRouteIds = supervisedRoutes.map(r => r.id);
-
-      where.vendor = {
-        routeId: { in: supervisedRouteIds }
-      };
+    if (shift && shift !== 'ALL') where.shift = shift.toUpperCase();
+    if (routeId && routeId !== 'ALL' && req.user?.role === 'ADMIN') {
+      where.vendor = { ...(where.vendor || {}), routeId };
     }
-
-    if (shift) where.shift = shift;
     if (date) {
       const start = new Date(date);
       const end   = new Date(date);
       end.setDate(end.getDate() + 1);
       where.date  = { gte: start, lt: end };
+    } else if (from || to) {
+      where.date = {
+        ...(from && { gte: new Date(from) }),
+        ...(to && { lte: new Date(to + 'T23:59:59.999Z') }),
+      };
     }
+
+    const take = limit ? Math.min(Math.max(parseInt(limit, 10) || 100, 1), 1000) : undefined;
 
     const records = await prisma.dailyRecord.findMany({
       where,
-      include: { vendor: { select: { name: true, userId: true, memberId: true, route: true } } },
+      include: {
+        vendor: {
+          select: {
+            id: true, name: true, userId: true, memberId: true,
+            route: { select: { id: true, name: true } },
+          },
+        },
+      },
       orderBy: { date: 'desc' },
+      ...(take && { take }),
     });
     res.json(records);
   } catch (error) {
@@ -186,36 +204,214 @@ const getVendorRecords = async (req, res) => {
   }
 };
 
-// ── Stats — dashboard aggregate ───────────────────────────────────────────
+// ── Stats — optimized database-level aggregates ──────────────────────────
 const getStats = async (req, res) => {
-  const vendorId = req.vendorId; // null for admin/sup = all vendors
   try {
     const now   = new Date();
     const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
     const week  = new Date(today); week.setDate(today.getDate() - 7);
     const month = new Date(now.getFullYear(), now.getMonth(), 1);
 
-    const baseWhere = vendorId ? { vendorId } : {};
+    const baseWhere = await buildRoleRecordWhere(req);
 
-    const [todayRec, weekRec, monthRec, allVendors, allRoutes] = await Promise.all([
-      prisma.dailyRecord.findMany({ where: { ...baseWhere, date: { gte: today } } }),
-      prisma.dailyRecord.findMany({ where: { ...baseWhere, date: { gte: week } } }),
-      prisma.dailyRecord.findMany({ where: { ...baseWhere, date: { gte: month } } }),
-      vendorId ? Promise.resolve(null) : prisma.user.count({ where: { role: 'VENDOR', isActive: true } }),
-      vendorId ? Promise.resolve(null) : prisma.route.count(),
+    const [todayAgg, weekAgg, monthAgg, allVendors, allRoutes] = await Promise.all([
+      prisma.dailyRecord.aggregate({ where: { ...baseWhere, date: { gte: today } }, _sum: { quantity: true, totalPrice: true }, _count: true }),
+      prisma.dailyRecord.aggregate({ where: { ...baseWhere, date: { gte: week } },  _sum: { quantity: true, totalPrice: true }, _count: true }),
+      prisma.dailyRecord.aggregate({ where: { ...baseWhere, date: { gte: month } }, _sum: { quantity: true, totalPrice: true }, _count: true }),
+      req.vendorId ? Promise.resolve(null) : prisma.user.count({ where: { role: 'VENDOR', isActive: true, ...(req.user?.role === 'SUPERVISOR' && baseWhere.vendor ? { routeId: baseWhere.vendor.routeId } : {}) } }),
+      req.vendorId ? Promise.resolve(null) : prisma.route.count(req.user?.role === 'SUPERVISOR' ? { where: { supervisorId: req.user.id } } : undefined),
     ]);
 
-    const sum = (arr, key) => arr.reduce((a, r) => a + (r[key] || 0), 0);
-
     res.json({
-      today:   { quantity: sum(todayRec, 'quantity'), earnings: sum(todayRec, 'totalPrice'), count: todayRec.length },
-      week:    { quantity: sum(weekRec,  'quantity'), earnings: sum(weekRec,  'totalPrice'), count: weekRec.length  },
-      month:   { quantity: sum(monthRec, 'quantity'), earnings: sum(monthRec, 'totalPrice'), count: monthRec.length },
+      today:   { quantity: todayAgg._sum.quantity || 0, earnings: todayAgg._sum.totalPrice || 0, count: todayAgg._count },
+      week:    { quantity: weekAgg._sum.quantity  || 0, earnings: weekAgg._sum.totalPrice  || 0, count: weekAgg._count },
+      month:   { quantity: monthAgg._sum.quantity || 0, earnings: monthAgg._sum.totalPrice || 0, count: monthAgg._count },
       vendors: allVendors,
       routes:  allRoutes,
     });
   } catch (error) {
     res.status(500).json({ message: 'Error fetching stats', error: error.message });
+  }
+};
+
+// ── Unified Dashboard Summary (ADMIN / SUPERVISOR / VENDOR) ──────────────
+const getDashboardSummary = async (req, res) => {
+  try {
+    const now = new Date();
+    const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+    const tomorrowStart = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1);
+
+    // Current 10-day settlement cycle (1-10, 11-20, 21-end)
+    const dom = now.getDate();
+    const settleStartDay = dom <= 10 ? 1 : dom <= 20 ? 11 : 21;
+    const settleEndDay = dom <= 10 ? 10 : dom <= 20 ? 20 : new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate();
+    const settleStart = new Date(now.getFullYear(), now.getMonth(), settleStartDay);
+    const settleEndExcl = new Date(now.getFullYear(), now.getMonth(), settleEndDay + 1);
+
+    const baseWhere = await buildRoleRecordWhere(req);
+    const isAdmin = req.user?.role === 'ADMIN';
+    const isVendor = req.user?.role === 'VENDOR';
+    const routeFilter = (!isAdmin && !isVendor && baseWhere.vendor?.routeId) ? { routeId: baseWhere.vendor.routeId } : {};
+    const feedWhere = isVendor
+      ? { vendorId: req.vendorId }
+      : (!isAdmin && baseWhere.vendor ? { vendor: baseWhere.vendor } : {});
+
+    const [
+      todayByShift,
+      settleAgg,
+      allTimeAgg,
+      feedAgg,
+      totalVendors,
+      activeVendors,
+      activeSupervisors,
+      totalRoutes,
+      dpuConfigs,
+      recentRecords,
+      trendSourceRecords,
+    ] = await Promise.all([
+      prisma.dailyRecord.groupBy({
+        by: ['shift'],
+        where: { ...baseWhere, date: { gte: todayStart, lt: tomorrowStart } },
+        _sum: { quantity: true, totalPrice: true },
+        _count: true,
+      }),
+      prisma.dailyRecord.aggregate({
+        where: { ...baseWhere, date: { gte: settleStart, lt: settleEndExcl } },
+        _sum: { quantity: true, totalPrice: true },
+        _count: true,
+      }),
+      prisma.dailyRecord.aggregate({
+        where: baseWhere,
+        _sum: { quantity: true, totalPrice: true },
+        _avg: { fat: true, snf: true },
+        _count: true,
+      }),
+      prisma.cattleFeed.aggregate({
+        where: feedWhere,
+        _sum: { totalPrice: true, quantity: true },
+        _count: true,
+      }),
+      isVendor ? Promise.resolve(1) : prisma.user.count({ where: { role: 'VENDOR', ...routeFilter } }),
+      isVendor ? Promise.resolve(1) : prisma.user.count({ where: { role: 'VENDOR', isActive: true, ...routeFilter } }),
+      isAdmin ? prisma.user.count({ where: { role: 'SUPERVISOR', isActive: true } }) : Promise.resolve(0),
+      isVendor ? Promise.resolve(0) : prisma.route.count(isAdmin ? undefined : { where: { supervisorId: req.user.id } }),
+      isVendor ? Promise.resolve([]) : prisma.dpuConfiguration.findMany({ orderBy: { lastSuccessfulSync: 'desc' } }),
+      prisma.dailyRecord.findMany({
+        where: baseWhere,
+        include: {
+          vendor: { select: { id: true, userId: true, name: true, route: { select: { name: true } } } },
+        },
+        orderBy: { date: 'desc' },
+        take: 8,
+      }),
+      prisma.dailyRecord.findMany({
+        where: baseWhere,
+        select: {
+          date: true, shift: true, quantity: true, fat: true, snf: true, totalPrice: true,
+          vendor: { select: { route: { select: { name: true } } } },
+        },
+        orderBy: { date: 'desc' },
+        take: 500,
+      }),
+    ]);
+
+    const shiftStats = { MORNING: { qty: 0, earn: 0, count: 0 }, EVENING: { qty: 0, earn: 0, count: 0 } };
+    for (const row of todayByShift) {
+      const k = row.shift?.toUpperCase() === 'EVENING' ? 'EVENING' : 'MORNING';
+      shiftStats[k].qty += row._sum.quantity || 0;
+      shiftStats[k].earn += row._sum.totalPrice || 0;
+      shiftStats[k].count += row._count || 0;
+    }
+
+    // Aggregate daily trends and route totals from recent 500 records cleanly
+    const byDayMap = new Map();
+    const byRouteMap = new Map();
+    for (const r of trendSourceRecords) {
+      const isoDay = new Date(r.date).toISOString().split('T')[0];
+      const dayEntry = byDayMap.get(isoDay) || {
+        date: isoDay, morningLitres: 0, eveningLitres: 0, totalLitres: 0, earnings: 0, fatSum: 0, snfSum: 0, count: 0,
+      };
+      if (r.shift?.toUpperCase() === 'EVENING') dayEntry.eveningLitres += r.quantity || 0;
+      else dayEntry.morningLitres += r.quantity || 0;
+      dayEntry.totalLitres += r.quantity || 0;
+      dayEntry.earnings += r.totalPrice || 0;
+      dayEntry.fatSum += r.fat || 0;
+      dayEntry.snfSum += r.snf || 0;
+      dayEntry.count += 1;
+      byDayMap.set(isoDay, dayEntry);
+
+      const rName = r.vendor?.route?.name || 'Unassigned';
+      const rEntry = byRouteMap.get(rName) || { route: rName, quantity: 0, earnings: 0, count: 0 };
+      rEntry.quantity += r.quantity || 0;
+      rEntry.earnings += r.totalPrice || 0;
+      rEntry.count += 1;
+      byRouteMap.set(rName, rEntry);
+    }
+
+    const dailyTrend = Array.from(byDayMap.values())
+      .sort((a, b) => a.date.localeCompare(b.date))
+      .slice(-14)
+      .map((d) => ({
+        date: d.date,
+        label: new Date(d.date).toLocaleDateString('en-IN', { day: '2-digit', month: 'short' }),
+        morningLitres: Number(d.morningLitres.toFixed(2)),
+        eveningLitres: Number(d.eveningLitres.toFixed(2)),
+        totalLitres: Number(d.totalLitres.toFixed(2)),
+        earnings: Number(d.earnings.toFixed(2)),
+        avgFat: d.count ? Number((d.fatSum / d.count).toFixed(2)) : 0,
+        avgSnf: d.count ? Number((d.snfSum / d.count).toFixed(2)) : 0,
+      }));
+
+    const grossEarnings = allTimeAgg._sum.totalPrice || 0;
+    const feedDeductions = feedAgg._sum.totalPrice || 0;
+    const netPayable = grossEarnings - feedDeductions;
+    const latestSynced = dpuConfigs.find((d) => d.lastSuccessfulSync) || dpuConfigs[0] || null;
+
+    res.json({
+      today: {
+        quantity: shiftStats.MORNING.qty + shiftStats.EVENING.qty,
+        morningQuantity: shiftStats.MORNING.qty,
+        eveningQuantity: shiftStats.EVENING.qty,
+        morningCount: shiftStats.MORNING.count,
+        eveningCount: shiftStats.EVENING.count,
+        earnings: shiftStats.MORNING.earn + shiftStats.EVENING.earn,
+        count: shiftStats.MORNING.count + shiftStats.EVENING.count,
+      },
+      settlementPeriod: {
+        label: `${settleStart.toLocaleDateString('en-IN', { day: '2-digit', month: 'short' })} – ${new Date(now.getFullYear(), now.getMonth(), settleEndDay).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })}`,
+        startDate: settleStart.toISOString().split('T')[0],
+        endDate: new Date(now.getFullYear(), now.getMonth(), settleEndDay).toISOString().split('T')[0],
+        quantity: settleAgg._sum.quantity || 0,
+        earnings: settleAgg._sum.totalPrice || 0,
+        count: settleAgg._count || 0,
+      },
+      totals: {
+        vendors: totalVendors,
+        activeVendors,
+        supervisors: activeSupervisors,
+        routes: totalRoutes,
+        totalMilkLitres: allTimeAgg._sum.quantity || 0,
+        totalRecords: allTimeAgg._count || 0,
+        avgFat: allTimeAgg._avg.fat || 0,
+        avgSnf: allTimeAgg._avg.snf || 0,
+        grossEarnings,
+        cattleFeedDeductions: feedDeductions,
+        netPayable,
+      },
+      lastMcuSync: latestSynced ? {
+        name: latestSynced.name,
+        ipAddress: latestSynced.ipAddress,
+        status: latestSynced.status,
+        lastSuccessfulSync: latestSynced.lastSuccessfulSync,
+        autoSyncEnabled: latestSynced.autoSyncEnabled,
+        configuredCount: dpuConfigs.length,
+      } : null,
+      dailyTrend,
+      routeSummary: Array.from(byRouteMap.values()).sort((a, b) => b.quantity - a.quantity),
+      recentRecords,
+    });
+  } catch (error) {
+    res.status(500).json({ message: 'Error generating dashboard summary', error: error.message });
   }
 };
 
@@ -261,5 +457,5 @@ const deleteRecord = async (req, res) => {
   }
 };
 
-module.exports = { createRecord, getVendorRecords, getAllRecords, updateRecord, deleteRecord, getStats };
+module.exports = { createRecord, getVendorRecords, getAllRecords, updateRecord, deleteRecord, getStats, getDashboardSummary };
 

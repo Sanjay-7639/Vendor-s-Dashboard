@@ -228,7 +228,7 @@ export default function AdminRoutes() {
                   No route data available yet.
                 </td></tr>
               ) : (
-                routeSummary.map((r, i) => (
+                routeSummary.map((r) => (
                   <tr key={r.id}
                     style={{ borderBottom:'1px solid #f0fdf4', transition:'background 0.15s' }}
                     onMouseEnter={e => e.currentTarget.style.background='#f0fdf4'}

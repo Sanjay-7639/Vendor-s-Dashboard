@@ -6,7 +6,7 @@ import {
   Play, RefreshCw, Filter, Layers, Database, ShieldCheck, Check, HardDrive, FileSpreadsheet,
   Microscope, Binary, ChevronDown, ChevronUp
 } from 'lucide-react';
-import { diagnoseFile } from '../../services/mcuService';
+import { diagnoseFile, uploadPreview, uploadCommit } from '../../services/mcuService';
 
 const fadeUp = (d = 0) => ({
   initial: { opacity: 0, y: 15 },
@@ -14,8 +14,7 @@ const fadeUp = (d = 0) => ({
   transition: { type: 'spring', stiffness: 320, damping: 28, delay: d }
 });
 
-export default function McuImport() {
-  const token = localStorage.getItem('token');
+export default function McuImport({ embedded = false }) {
   const fileInputRef = useRef(null);
 
   // File & Upload State
@@ -105,32 +104,18 @@ export default function McuImport() {
         setStageText('Validating vendor IDs, measurement thresholds, and checking database duplicates...');
 
         try {
-          const res = await fetch('http://localhost:5000/api/mcu/upload-preview', {
-            method: 'POST',
-            headers: {
-              'Content-Type': 'application/json',
-              Authorization: `Bearer ${token}`,
-            },
-            body: JSON.stringify({
-              fileContent: typeof content === 'string' ? content : String(content),
-              fileName: file.name,
-              fileSize: file.size,
-              mimeType: file.type || 'text/plain',
-            }),
+          const res = await uploadPreview({
+            fileContent: typeof content === 'string' ? content : String(content),
+            fileName: file.name,
+            fileSize: file.size,
+            mimeType: file.type || 'text/plain',
           });
 
-          const data = await res.json();
-          if (!res.ok) {
-            alert(data.message || 'Error generating upload preview');
-            setStage('IDLE');
-            return;
-          }
-
           setUploadProgress(100);
-          setPreviewData(data);
+          setPreviewData(res.data);
           setStage('PREVIEW');
         } catch (err) {
-          alert('Failed to connect to backend server for file preview.');
+          alert(err.response?.data?.message || 'Failed to generate file upload preview.');
           setStage('IDLE');
         }
       }, 400);
@@ -164,31 +149,18 @@ export default function McuImport() {
     setStageText('Saving valid collection records into database...');
 
     try {
-      const res = await fetch('http://localhost:5000/api/mcu/upload-commit', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${token}`,
-        },
-        body: JSON.stringify({
-          selectedRows: validRowsToImport,
-          fileName: previewData.fileName,
-          fileSize: previewData.fileSize,
-          mimeType: selectedFile?.type || 'text/plain',
-          fileHash: previewData.fileHash,
-        }),
+      const res = await uploadCommit({
+        selectedRows: validRowsToImport,
+        fileName: previewData.fileName,
+        fileSize: previewData.fileSize,
+        mimeType: selectedFile?.type || 'text/plain',
+        fileHash: previewData.fileHash,
       });
 
-      const data = await res.json();
-      if (res.ok) {
-        setImportResult(data);
-        setStage('SUCCESS');
-      } else {
-        alert(data.message || 'Error executing file import');
-        setStage('PREVIEW');
-      }
+      setImportResult(res.data);
+      setStage('SUCCESS');
     } catch (err) {
-      alert('Failed to execute import commit on server');
+      alert(err.response?.data?.message || 'Error executing file import');
       setStage('PREVIEW');
     }
   };
@@ -232,8 +204,10 @@ export default function McuImport() {
     return true;
   }) || [];
 
+  const Wrapper = embedded ? ({ children }) => <>{children}</> : DashboardLayout;
+
   return (
-    <DashboardLayout title="Universal DPU File Import">
+    <Wrapper title="Universal DPU File Import">
       
       {/* Top Banner */}
       <motion.div {...fadeUp(0)} style={{ marginBottom: 24 }}>
@@ -668,7 +642,7 @@ export default function McuImport() {
             </div>
             <h3 style={{ margin: 0, fontSize: '1.35rem', fontWeight: 800, color: '#047857' }}>Import Completed Successfully!</h3>
             <p style={{ margin: '6px 0 0', color: '#64748b', fontSize: '0.85rem' }}>
-              Collection records have been processed and saved into Supabase database.
+              Collection records have been processed and saved into PostgreSQL database.
             </p>
           </div>
 
@@ -702,6 +676,6 @@ export default function McuImport() {
         </motion.div>
       )}
 
-    </DashboardLayout>
+    </Wrapper>
   );
 }

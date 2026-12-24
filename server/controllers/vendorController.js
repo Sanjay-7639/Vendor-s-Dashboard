@@ -2,7 +2,6 @@ const prisma = require('../utils/prisma');
 const bcrypt = require('bcryptjs');
 const { createAuditLog } = require('../middleware/auditLog');
 const { decryptAccountNumber, encryptAccountNumber } = require('../utils/crypto');
-const { supabaseAdmin, toSupabaseEmail } = require('../utils/supabase');
 const {
   parseAndPreviewBulkVendors,
   getRoutePrefix,
@@ -91,19 +90,6 @@ const createVendor = async (req, res) => {
         routeId: routeId || undefined
       },
     });
-
-    // Provision Supabase Auth user account
-    try {
-      const email = toSupabaseEmail(contact || finalUserId);
-      if (supabaseAdmin?.auth?.admin) {
-        await supabaseAdmin.auth.admin.createUser({
-          email,
-          password: password || '123456',
-          email_confirm: true,
-          user_metadata: { name, role: 'VENDOR', userId: finalUserId },
-        }).catch(() => null);
-      }
-    } catch (_) {}
 
     await createAuditLog(req, 'CREATE_VENDOR', 'User', vendor.id, { userId: finalUserId, name });
     const { password: _, ...safe } = vendor;
@@ -393,19 +379,6 @@ const bulkImportCommit = async (req, res) => {
               ...(targetRouteId && { routeId: targetRouteId }),
             },
           });
-
-          // Provision Supabase Auth user account
-          try {
-            const email = toSupabaseEmail(contactNum || r.vendorCode);
-            if (supabaseAdmin?.auth?.admin) {
-              await supabaseAdmin.auth.admin.createUser({
-                email,
-                password: '123456',
-                email_confirm: true,
-                user_metadata: { name: r.vendorName, role: 'VENDOR', userId: r.vendorCode },
-              }).catch(() => null);
-            }
-          } catch (_) {}
 
           newVendorsCreated++;
         }

@@ -314,6 +314,24 @@ html {
     grid-template-columns: repeat(2, 1fr) !important;
   }
 
+  .two-col-grid,
+  .chart-grid,
+  .login-grid {
+    grid-template-columns: 1fr !important;
+  }
+
+  .login-branding-col {
+    padding: 28px 24px !important;
+  }
+
+  .hide-sm {
+    display: none !important;
+  }
+
+  .desktop-only-btn {
+    display: none !important;
+  }
+
   /* Topbar padding reduced on mobile */
   .topbar-mobile {
     padding: 12px 16px !important;
@@ -333,6 +351,10 @@ html {
   .data-table td {
     padding: 10px 10px;
     font-size: 0.78rem;
+  }
+
+  .live-clock-wrap {
+    display: none !important;
   }
 
   /* Single column stat grid on very small phones */

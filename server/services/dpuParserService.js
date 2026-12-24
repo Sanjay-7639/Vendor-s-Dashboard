@@ -329,9 +329,10 @@ function extractFromDecodedBytes(rawBuf, rawLine) {
       .join('').trim();
 
     if (text.length >= 5) {
-      // Try pipe / comma / tab / space delimiter
-      const delimiters = ['|', ',', '\t', ' '];
+      // Try pipe / comma / tab delimiter (do NOT use space alone as delimiter for random decoded bytes)
+      const delimiters = ['|', ',', '\t'];
       for (const delim of delimiters) {
+        if (!text.includes(delim)) continue;
         const parts = text.split(delim).map(p => p.trim()).filter(p => p.length > 0);
         if (parts.length < 3) continue;
 
@@ -360,7 +361,7 @@ function extractFromDecodedBytes(rawBuf, rawLine) {
         const rate = numbers[3] !== undefined ? numbers[3] : null;
         const amount = numbers[4] !== undefined ? numbers[4] : null;
 
-        if (vendorUserId && quantity > 0 && quantity < 2000 && fat >= 0 && fat < 20) {
+        if (vendorUserId && quantity >= 0.1 && quantity < 1000 && fat >= 1.0 && fat <= 15.0 && snf >= 5.0 && snf <= 15.0) {
           return { machineRecordId: null, vendorUserId, dateStr, shift, quantity, fat, snf, rate, amount, rawLine };
         }
       }
@@ -374,7 +375,7 @@ function extractFromDecodedBytes(rawBuf, rawLine) {
         const qty  = buf.readFloatLE(12);
         const fat  = buf.readFloatLE(16);
         const snf  = buf.length >= 24 ? buf.readFloatLE(20) : 8.5;
-        if (vStr && /^[\w\-]+$/.test(vStr) && qty > 0 && qty < 2000 && fat > 0 && fat < 20) {
+        if (vStr && /^[\w\-]{2,12}$/.test(vStr) && qty > 0.1 && qty < 1000 && fat >= 1.0 && fat <= 15.0 && snf >= 5.0 && snf <= 15.0) {
           const dateInt = buf.readUInt32LE(8);
           const dateStr = dateInt > 20000000 && dateInt < 21000000 ? String(dateInt) : null;
           const shift = buf[12] === 1 ? 'EVENING' : 'MORNING';
@@ -391,7 +392,7 @@ function extractFromDecodedBytes(rawBuf, rawLine) {
         const qty  = buf.readFloatLE(8);
         const fat  = buf.readFloatLE(12);
         const snf  = buf.length >= 20 ? buf.readFloatLE(16) : 8.5;
-        if (qty > 0 && qty < 2000 && fat > 0 && fat < 20) {
+        if (vInt > 0 && vInt < 99999 && qty > 0.1 && qty < 1000 && fat >= 1.0 && fat <= 15.0 && snf >= 5.0 && snf <= 15.0) {
           const dateInt = buf.readUInt32LE(4);
           const dateStr = dateInt > 20000000 && dateInt < 21000000 ? String(dateInt) : null;
           return { machineRecordId: null, vendorUserId: vStr, dateStr, shift: 'MORNING', quantity: qty, fat, snf, rate: null, amount: null, rawLine };
@@ -404,7 +405,7 @@ function extractFromDecodedBytes(rawBuf, rawLine) {
         const qty  = buf.readFloatBE(8);
         const fat  = buf.readFloatBE(12);
         const snf  = buf.length >= 20 ? buf.readFloatBE(16) : 8.5;
-        if (vStr && /^[\w\-]+$/.test(vStr) && qty > 0 && qty < 2000 && fat > 0 && fat < 20) {
+        if (vStr && /^[\w\-]{2,12}$/.test(vStr) && qty > 0.1 && qty < 1000 && fat >= 1.0 && fat <= 15.0 && snf >= 5.0 && snf <= 15.0) {
           return { machineRecordId: null, vendorUserId: vStr, dateStr: null, shift: 'MORNING', quantity: qty, fat, snf, rate: null, amount: null, rawLine };
         }
       } catch (_) {}
@@ -414,10 +415,31 @@ function extractFromDecodedBytes(rawBuf, rawLine) {
   return null;
 }
 
+// Helper to parse date & shift from EIP filename (e.g. LOG_010826_M.eip)
+function parseEipMeta(fileName) {
+  if (!fileName) return { dateStr: null, shift: 'MORNING' };
+  const base = path.basename(fileName, path.extname(fileName));
+  const parts = base.split('_');
+  if (parts.length < 3) {
+    return { dateStr: null, shift: 'MORNING' };
+  }
+  const rawDate = parts[1];
+  const shiftCode = (parts[2] || 'M').toUpperCase();
+  let dateStr = null;
+  if (rawDate && rawDate.length === 6) {
+    const day = rawDate.substring(0, 2);
+    const month = rawDate.substring(2, 4);
+    const year = '20' + rawDate.substring(4, 6);
+    dateStr = `${year}-${month}-${day}`;
+  }
+  const shift = shiftCode.includes('E') ? 'EVENING' : 'MORNING';
+  return { dateStr, shift };
+}
+
 // ── 6. EIP Parser (Dairy DPU / Milk Analyzer Export Format) ──────────────────
 // MDRIVE format: each line is a Base64-encoded binary record (possibly XOR-encrypted).
 // Also handles: pipe/tab/space delimited text, key=value pairs.
-function parseEip(content) {
+function parseEip(content, meta = { dateStr: null, shift: 'MORNING' }) {
   if (!content || typeof content !== 'string') return [];
   const rawContent = content;
   const lines = rawContent.trim().split(/\r?\n/);
@@ -452,6 +474,23 @@ function parseEip(content) {
       if (record) records.push(record);
     } catch (_) {}
     if (records.length > 0) return records;
+
+    // If still no records extracted, this is an encrypted EIP file (AES-128-CBC key required).
+    // Generate record placeholders using sequential vendor numbers (1, 2, 3...)
+    // and parse date/shift from filename if available.
+    return base64Lines.map((line, idx) => ({
+      recordNumber: idx + 1,
+      vendorUserId: String(idx + 1),
+      dateStr: meta.dateStr,
+      shift: meta.shift,
+      quantity: 0,
+      fat: 0,
+      snf: 8.5,
+      rate: null,
+      amount: null,
+      isEncrypted: true,
+      rawLine: line
+    }));
   }
 
   // ── STRATEGY 1-3: Original text-based parsing (pipe, key=value, space-separated)
@@ -570,20 +609,21 @@ function detectAndParse(fileContent, fileName = '', mimeType = '') {
 
   // EIP — Dairy DPU / Milk Analyzer Export
   if (ext === '.eip') {
-    // If a raw Buffer was passed (e.g. read from disk), try direct binary extraction first,
-    // then convert to a byte-preserving latin1 string for the text-based strategies.
+    const meta = parseEipMeta(fileName);
+    let strContent = '';
     if (Buffer.isBuffer(fileContent)) {
       const directRecord = extractFromDecodedBytes(fileContent, 'buffer_input');
       if (directRecord) return { parserUsed: 'EIP-Binary', records: [directRecord] };
-      // Fall back to latin1 string (all 256 byte values preserved 1-to-1)
-      const eipRes = parseEip(fileContent.toString('latin1'));
-      if (eipRes.length > 0) return { parserUsed: 'EIP', records: eipRes };
+      strContent = fileContent.toString('latin1');
     } else {
-      const eipRes = parseEip(typeof fileContent === 'string' ? fileContent.trim() : '');
-      if (eipRes.length > 0) return { parserUsed: 'EIP', records: eipRes };
+      strContent = typeof fileContent === 'string' ? fileContent.trim() : '';
     }
-    // .eip is a proprietary DPU binary format — if the EIP-specific strategies found nothing,
-    // do NOT fall through to generic TXT/CSV parsers which would extract garbage from binary noise.
+
+    const eipRes = parseEip(strContent, meta);
+    if (eipRes.length > 0) {
+      const isEncrypted = eipRes.some(r => r.isEncrypted);
+      return { parserUsed: isEncrypted ? 'EIP-Encrypted' : 'EIP', records: eipRes, isEncrypted };
+    }
     return { parserUsed: 'EIP-Unknown', records: [] };
   }
 

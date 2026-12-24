@@ -6,8 +6,8 @@ generator client {
 }
 
 datasource db {
-  provider = "sqlite"
-  url      = "file:./milkvendor.db"
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
 }
 
 // ─────────────────────────────────────────
@@ -40,6 +40,10 @@ model User {
   cattleFeeds      CattleFeed[]
   createdAt        DateTime      @default(now())
   updatedAt        DateTime      @updatedAt
+
+  @@index([role])
+  @@index([memberId])
+  @@index([routeId])
 }
 
 model Route {
@@ -70,6 +74,9 @@ model DailyRecord {
   totalPrice   Float
   createdAt    DateTime @default(now())
   updatedAt    DateTime @updatedAt
+
+  @@index([vendorId, date])
+  @@index([date, shift])
 }
 
 model BankDetails {

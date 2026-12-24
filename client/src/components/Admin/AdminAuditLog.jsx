@@ -1,7 +1,8 @@
-import { useState } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import { motion } from 'framer-motion';
 import DashboardLayout from '../Layout/DashboardLayout';
-import useToast, { Toast } from '../../hooks/useToast';
+import useToast from '../../hooks/useToast';
+import { Toast } from '../Common/ToastBanner';
 import { getAuditLogs } from '../../services/reportService';
 
 const fadeUp = (d = 0) => ({ initial: { opacity: 0, y: 20 }, animate: { opacity: 1, y: 0 }, transition: { type: 'spring', stiffness: 300, damping: 28, delay: d } });
@@ -30,7 +31,7 @@ export default function AdminAuditLog() {
   const [page,    setPage]    = useState(1);
   const [filter,  setFilter]  = useState({ action: '', entity: '', page: 1, limit: 50 });
 
-  const loadLogs = async (f = filter) => {
+  const loadLogs = useCallback(async (f = filter) => {
     setLoading(true);
     try {
       const params = { ...f };
@@ -39,14 +40,17 @@ export default function AdminAuditLog() {
       const r = await getAuditLogs(params);
       setLogs(r.data.logs || []);
       setTotal(r.data.total || 0);
-    } catch (err) {
+    } catch {
       showToast('Failed to load audit logs', 'error');
     }
     setLoading(false);
-  };
+  }, [filter, showToast]);
 
   // Load on first render
-  useState(() => { loadLogs(); }, []);
+  useEffect(() => {
+    loadLogs();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const handleFilter = () => { setPage(1); loadLogs({ ...filter, page: 1 }); };
   const handlePage   = (p) => { setPage(p); loadLogs({ ...filter, page: p }); };
@@ -81,7 +85,7 @@ export default function AdminAuditLog() {
       </motion.div>
 
       {/* Table */}
-      <motion.div {...fadeUp(0.1)} style={{ background: 'white', borderRadius: 18, border: '1px solid #e2e8f0', overflow: 'hidden', boxShadow: '0 2px 8px rgba(0,0,0,0.04)' }}>
+      <motion.div {...fadeUp(0.1)} className="data-table-wrap" style={{ background: 'white', borderRadius: 18, border: '1px solid #e2e8f0', boxShadow: '0 2px 8px rgba(0,0,0,0.04)' }}>
         <table style={{ width: '100%', borderCollapse: 'collapse' }}>
           <thead>
             <tr style={{ background: '#f8fffe' }}>

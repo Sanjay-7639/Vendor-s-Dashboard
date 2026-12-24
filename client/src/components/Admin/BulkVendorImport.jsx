@@ -2,6 +2,7 @@ import React, { useState, useRef, useEffect } from 'react';
 import { motion } from 'framer-motion';
 import DashboardLayout from '../Layout/DashboardLayout';
 import { getRoutes } from '../../services/routeService';
+import api from '../../services/api';
 import {
   UploadCloud, FileSpreadsheet, CheckCircle2, AlertCircle, AlertTriangle,
   Play, RefreshCw, UserPlus, ShieldCheck, Check, Building2, CreditCard, MapPin
@@ -14,7 +15,6 @@ const fadeUp = (d = 0) => ({
 });
 
 export default function BulkVendorImport() {
-  const token = localStorage.getItem('token');
   const fileInputRef = useRef(null);
 
   // File & Upload state
@@ -110,31 +110,17 @@ export default function BulkVendorImport() {
 
   const fetchPreview = async (content, fileName, routeId) => {
     try {
-      const res = await fetch('http://localhost:5000/api/vendors/bulk-import-preview', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${token}`,
-        },
-        body: JSON.stringify({
-          fileContent: content,
-          fileName,
-          routeId: routeId || undefined,
-        }),
+      const res = await api.post('/vendors/bulk-import-preview', {
+        fileContent: content,
+        fileName,
+        routeId: routeId || undefined,
       });
 
-      const data = await res.json();
-      if (!res.ok) {
-        alert(data.message || 'Error generating vendor preview');
-        setStage('IDLE');
-        return;
-      }
-
       setUploadProgress(100);
-      setPreviewData(data);
+      setPreviewData(res.data);
       setStage('PREVIEW');
     } catch (err) {
-      alert('Failed to communicate with backend server.');
+      alert(err.response?.data?.message || 'Error generating vendor preview');
       setStage('IDLE');
     }
   };
@@ -160,29 +146,16 @@ export default function BulkVendorImport() {
     setStageText('Creating/updating vendors, encrypting account numbers, and saving payment records...');
 
     try {
-      const res = await fetch('http://localhost:5000/api/vendors/bulk-import-commit', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${token}`,
-        },
-        body: JSON.stringify({
-          selectedRows: validRows,
-          fileName: previewData.fileName,
-          routeId: selectedRouteId || undefined,
-        }),
+      const res = await api.post('/vendors/bulk-import-commit', {
+        selectedRows: validRows,
+        fileName: previewData.fileName,
+        routeId: selectedRouteId || undefined,
       });
 
-      const data = await res.json();
-      if (res.ok) {
-        setImportResult(data);
-        setStage('SUCCESS');
-      } else {
-        alert(data.message || 'Error saving vendor import');
-        setStage('PREVIEW');
-      }
+      setImportResult(res.data);
+      setStage('SUCCESS');
     } catch (err) {
-      alert('Failed to execute bulk import on server');
+      alert(err.response?.data?.message || 'Failed to execute bulk import on server');
       setStage('PREVIEW');
     }
   };

@@ -3,7 +3,7 @@ const jwt = require('jsonwebtoken');
 const crypto = require('crypto');
 const prisma = require('../utils/prisma');
 const { createAuditLog } = require('../middleware/auditLog');
-const { supabase, toSupabaseEmail } = require('../utils/supabase');
+const { getJwtSecret } = require('../middleware/auth');
 
 // ── Login ─────────────────────────────────────────────────────────────────
 const login = async (req, res) => {
@@ -14,7 +14,6 @@ const login = async (req, res) => {
 
   try {
     const cleanUserId = userId.toString().trim();
-    const supabaseEmail = toSupabaseEmail(cleanUserId);
 
     // Search user by userId OR contact (Phone Number) OR memberId
     const user = await prisma.user.findFirst({
@@ -36,26 +35,10 @@ const login = async (req, res) => {
       return res.status(403).json({ message: 'Account is deactivated. Please contact your dairy administrator.' });
     }
 
-    // Authenticate using Supabase Auth (or fallback to database hash if placeholder/offline)
-    let authenticatedBySupabase = false;
-    if (process.env.SUPABASE_URL && !process.env.SUPABASE_URL.includes('placeholder')) {
-      try {
-        const { data: authData, error: authError } = await supabase.auth.signInWithPassword({
-          email: supabaseEmail,
-          password,
-        });
-        if (!authError && authData?.session) {
-          authenticatedBySupabase = true;
-        }
-      } catch (_) {}
-    }
-
-    if (!authenticatedBySupabase) {
-      // Fallback verification against stored password hash
-      const isMatch = await bcrypt.compare(password, user.password);
-      if (!isMatch) {
-        return res.status(401).json({ message: 'Invalid credentials. User ID or Password incorrect.' });
-      }
+    // Verify password against local PostgreSQL/Prisma bcrypt hash
+    const isMatch = await bcrypt.compare(password, user.password);
+    if (!isMatch) {
+      return res.status(401).json({ message: 'Invalid credentials. User ID or Password incorrect.' });
     }
 
     // Determine if password change is forced (First login with default password "123456" or passwordChanged === false)
@@ -84,7 +67,7 @@ const login = async (req, res) => {
         userId: user.userId,
         requirePasswordChange,
       },
-      process.env.JWT_SECRET || 'fallback_secret_key_dairy_2026',
+      getJwtSecret(),
       { expiresIn: '1d' }
     );
 
@@ -191,7 +174,7 @@ const changePassword = async (req, res) => {
         userId: updatedUser.userId,
         requirePasswordChange: false,
       },
-      process.env.JWT_SECRET || 'fallback_secret_key_dairy_2026',
+      getJwtSecret(),
       { expiresIn: '1d' }
     );
 

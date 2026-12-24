@@ -83,7 +83,7 @@ export default function SupervisorDashboard() {
     setVendorLoading(true);
     setVendorMsg({ text: '', ok: true });
     try {
-      const res = await api.post('/vendors', { ...vendorForm, role: 'VENDOR' });
+      await api.post('/vendors', { ...vendorForm, role: 'VENDOR' });
       setVendorMsg({ text: 'Vendor created successfully!', ok: true });
       setVendorForm({ userId: '', name: '', password: '' });
       setShowCreateVendor(false);

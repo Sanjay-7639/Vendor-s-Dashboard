@@ -2,7 +2,6 @@ import { useState, useEffect } from 'react';
 import { useLocation } from 'react-router-dom';
 import { motion } from 'framer-motion';
 import DashboardLayout from '../Layout/DashboardLayout';
-import { useAuth } from '../../context/AuthContext';
 import api from '../../services/api';
 import PendriveImportModal from '../Common/PendriveImportModal';
 import MemberRecordsModal from './MemberRecordsModal';
@@ -18,7 +17,6 @@ const fadeUp = (d = 0) => ({
 });
 
 export default function CollectionHistory() {
-  const { user } = useAuth();
   const { pathname } = useLocation();
   const [records, setRecords] = useState([]);
   const [vendors, setVendors] = useState([]);
@@ -46,7 +44,7 @@ export default function CollectionHistory() {
     }
   };
 
-  useEffect(() => { loadAll(); }, [pathname]); // eslint-disable-line
+  useEffect(() => { loadAll(); }, [pathname]);
 
   const handleDelete = async (id) => {
     if (!confirm('Delete this collection record?')) return;
@@ -54,7 +52,7 @@ export default function CollectionHistory() {
       await api.delete(`/records/${id}`);
       setRecords(prev => prev.filter(r => r.id !== id));
       setMsg('Record deleted successfully.');
-    } catch (err) {
+    } catch {
       setMsg('Error deleting record.');
     }
   };
@@ -70,7 +68,7 @@ export default function CollectionHistory() {
       setEditId(null);
       loadAll();
       setMsg('Record updated successfully.');
-    } catch (err) {
+    } catch {
       setMsg('Error updating record.');
     }
   };

@@ -14,6 +14,9 @@ export default function BankDetailsModal({ targetUser, onClose }) {
     district: '',
     state: '',
   });
+  const [initialForm, setInitialForm] = useState(null);
+  const [rectifiedInfo, setRectifiedInfo] = useState(null);
+  const [skipAutoRectifyCode, setSkipAutoRectifyCode] = useState('');
 
   const [ifscStatus, setIfscStatus] = useState('idle'); // 'idle' | 'checking' | 'valid' | 'invalid'
   const [ifscMessage, setIfscMessage] = useState('');
@@ -30,20 +33,23 @@ export default function BankDetailsModal({ targetUser, onClose }) {
         const res = await getVendorBank(targetUser.id);
         if (isMounted && res.data) {
           const d = res.data;
-          setForm({
+          const loaded = {
             accountNumber: d.accountNumber || '',
             ifscCode: d.ifscCode || '',
             bankName: d.bankName || '',
             branch: d.branch || '',
             district: d.district || '',
             state: d.state || '',
-          });
+          };
+          setForm(loaded);
+          setInitialForm(loaded);
+          setRectifiedInfo(null);
           if (d.ifscCode && IFSC_FORMAT_REGEX.test(d.ifscCode.toUpperCase())) {
             setIfscStatus('valid');
             setIfscMessage('Verified Successfully');
           }
         }
-      } catch (err) {
+      } catch {
         // No bank record yet
       } finally {
         if (isMounted) setLoading(false);
@@ -55,7 +61,7 @@ export default function BankDetailsModal({ targetUser, onClose }) {
 
   // Real-time IFSC verification (500ms debounce)
   useEffect(() => {
-    const rawIfsc = (form.ifscCode || '').trim().toUpperCase();
+    const rawIfsc = (form.ifscCode || '').trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
 
     if (!rawIfsc) {
       setIfscStatus('idle');
@@ -69,9 +75,16 @@ export default function BankDetailsModal({ targetUser, onClose }) {
       return;
     }
 
-    if (!IFSC_FORMAT_REGEX.test(rawIfsc)) {
+    if (!/^[A-Z]{4}[0O][A-Z0-9]{6}$/.test(rawIfsc)) {
       setIfscStatus('invalid');
       setIfscMessage('Invalid IFSC Code format (e.g. SBIN0005943)');
+      setRectifiedInfo(null);
+      return;
+    }
+
+    if (skipAutoRectifyCode && rawIfsc === skipAutoRectifyCode) {
+      setIfscStatus(IFSC_FORMAT_REGEX.test(rawIfsc) ? 'valid' : 'invalid');
+      setIfscMessage(IFSC_FORMAT_REGEX.test(rawIfsc) ? 'Keeping entered IFSC' : `Reverted to "${rawIfsc}" (edit IFSC to re-verify)`);
       return;
     }
 
@@ -83,15 +96,29 @@ export default function BankDetailsModal({ targetUser, onClose }) {
         const res = await verifyIfsc(rawIfsc);
         const data = res.data;
         if (data.valid) {
-          setForm(prev => ({
-            ...prev,
-            bankName: data.bank || '',
-            branch: data.branch || '',
-            district: data.district || '',
-            state: data.state || '',
-          }));
+          setForm(prev => {
+            if (data.rectifiedFrom) {
+              setRectifiedInfo({ from: data.rectifiedFrom, to: data.ifsc, prevBank: prev.bankName, prevBranch: prev.branch, prevDistrict: prev.district, prevState: prev.state });
+            } else {
+              setRectifiedInfo(null);
+            }
+            return {
+              ...prev,
+              ifscCode: data.ifsc || prev.ifscCode,
+              bankName: data.bank || '',
+              branch: data.branch || '',
+              district: data.district || '',
+              state: data.state || '',
+            };
+          });
           setIfscStatus('valid');
-          setIfscMessage('Verified Successfully');
+          setIfscMessage(
+            data.rectifiedFrom
+              ? `Auto-rectified ${data.rectifiedFrom} -> ${data.ifsc} & Verified`
+              : data.offlineFallback
+              ? `Verified (${data.bank} — offline directory)`
+              : 'Verified Successfully'
+          );
         } else {
           setIfscStatus('invalid');
           setIfscMessage(data.message || 'Invalid IFSC Code');
@@ -103,7 +130,31 @@ export default function BankDetailsModal({ targetUser, onClose }) {
     }, 500);
 
     return () => clearTimeout(timer);
-  }, [form.ifscCode]);
+  }, [form.ifscCode, skipAutoRectifyCode]);
+
+  const handleRevertRectification = () => {
+    if (!rectifiedInfo) return;
+    setSkipAutoRectifyCode(rectifiedInfo.from);
+    setForm(prev => ({
+      ...prev,
+      ifscCode: rectifiedInfo.from,
+      bankName: rectifiedInfo.prevBank || '',
+      branch: rectifiedInfo.prevBranch || '',
+      district: rectifiedInfo.prevDistrict || '',
+      state: rectifiedInfo.prevState || '',
+    }));
+    setRectifiedInfo(null);
+  };
+
+  const handleRevertForm = () => {
+    if (!initialForm) return;
+    setSkipAutoRectifyCode('');
+    setRectifiedInfo(null);
+    setForm(initialForm);
+    setMsg({ text: '↩ Reverted unsaved edits back to saved bank details.', type: 'success' });
+  };
+
+  const isDirty = Boolean(initialForm && JSON.stringify(form) !== JSON.stringify(initialForm));
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -179,13 +230,24 @@ export default function BankDetailsModal({ targetUser, onClose }) {
 
               <input required type="text" maxLength={11} placeholder="e.g. SBIN0005943"
                 value={form.ifscCode}
-                onChange={e => setForm({ ...form, ifscCode: e.target.value.toUpperCase() })}
+                onChange={e => { setSkipAutoRectifyCode(''); setForm({ ...form, ifscCode: e.target.value.toUpperCase() }); }}
                 style={{ ...fieldStyle, textTransform: 'uppercase', letterSpacing: '1px', fontWeight: 700 }}
               />
 
-              {ifscMessage && (
-                <div style={{ fontSize: '0.75rem', fontWeight: 600, marginTop: 4, color: ifscStatus === 'valid' ? '#16a34a' : ifscStatus === 'invalid' ? '#dc2626' : '#64748b' }}>
-                  {ifscMessage}
+              {(ifscMessage || rectifiedInfo) && (
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, marginTop: 4, flexWrap: 'wrap' }}>
+                  <div style={{ fontSize: '0.75rem', fontWeight: 600, color: ifscStatus === 'valid' ? '#16a34a' : ifscStatus === 'invalid' ? '#dc2626' : '#64748b' }}>
+                    {ifscMessage}
+                  </div>
+                  {rectifiedInfo && (
+                    <button
+                      type="button"
+                      onClick={handleRevertRectification}
+                      style={{ background: '#fef3c7', color: '#92400e', border: '1px solid #fcd34d', borderRadius: 6, padding: '2px 8px', fontSize: '0.72rem', fontWeight: 700, cursor: 'pointer' }}
+                    >
+                      ↩ Revert to {rectifiedInfo.from}
+                    </button>
+                  )}
                 </div>
               )}
             </div>
@@ -227,14 +289,20 @@ export default function BankDetailsModal({ targetUser, onClose }) {
               </div>
             </div>
 
-            {/* Submit & Cancel buttons */}
-            <div style={{ display: 'flex', gap: 10, marginTop: 6 }}>
+            {/* Submit, Revert & Cancel buttons */}
+            <div style={{ display: 'flex', gap: 10, marginTop: 6, flexWrap: 'wrap' }}>
               <motion.button type="submit" whileTap={{ scale: 0.97 }} disabled={saving || ifscStatus !== 'valid'}
                 style={{ flex: 1, padding: 12, background: ifscStatus === 'valid' ? 'linear-gradient(135deg,#16a34a,#15803d)' : '#cbd5e1', color: 'white', border: 'none', borderRadius: 10, fontWeight: 700, cursor: ifscStatus === 'valid' ? 'pointer' : 'not-allowed' }}>
                 {saving ? 'Saving...' : '💾 Save Bank Details'}
               </motion.button>
+              {isDirty && (
+                <button type="button" onClick={handleRevertForm}
+                  style={{ padding: '12px 14px', background: '#fffbeb', color: '#b45309', border: '1px solid #fde68a', borderRadius: 10, fontWeight: 700, cursor: 'pointer' }}>
+                  ↩ Revert Changes
+                </button>
+              )}
               <button type="button" onClick={onClose}
-                style={{ flex: 1, padding: 12, background: '#f1f5f9', color: '#64748b', border: 'none', borderRadius: 10, fontWeight: 600, cursor: 'pointer' }}>Cancel</button>
+                style={{ padding: '12px 16px', background: '#f1f5f9', color: '#64748b', border: 'none', borderRadius: 10, fontWeight: 600, cursor: 'pointer' }}>Cancel</button>
             </div>
           </form>
         )}

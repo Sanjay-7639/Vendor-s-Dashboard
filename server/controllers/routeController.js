@@ -67,7 +67,7 @@ const getRouteSummary = async (req, res) => {
           select: {
             id: true,
             name: true,
-            milkRecords: {
+            records: {
               select: {
                 quantity: true,
                 fat: true,
@@ -82,7 +82,7 @@ const getRouteSummary = async (req, res) => {
     });
 
     const summary = routes.map(route => {
-      const allRecords = route.vendors.flatMap(v => v.milkRecords);
+      const allRecords = route.vendors.flatMap(v => v.records || []);
       const totalDeliveries = allRecords.length;
       const totalLitres = allRecords.reduce((s, r) => s + (r.quantity || 0), 0);
       const totalEarnings = allRecords.reduce((s, r) => s + (r.totalPrice || 0), 0);

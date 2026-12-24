@@ -1,16 +1,17 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   HardDrive, FolderSearch, UploadCloud, CheckCircle2,
-  AlertCircle, RefreshCw, FileText, Play, X, AlertTriangle, FileCheck
+  AlertCircle, RefreshCw, FileText, Play, X, AlertTriangle, FileCheck, Lock, UserCheck, Check
 } from 'lucide-react';
-import { scanExternalDrives, importExternalDrive } from '../../services/mcuService';
+import { scanExternalDrives, importExternalDrive, uploadCommit } from '../../services/mcuService';
+import { getVendors } from '../../services/vendorService';
 
 export default function PendriveImportModal({ isOpen, onClose, onImportSuccess, showToast }) {
   const [activeTab, setActiveTab] = useState('scan'); // 'scan' | 'upload' | 'path'
   const [scanning, setScanning] = useState(false);
   const [detectedFiles, setDetectedFiles] = useState([]);
-  const [scannedPaths, setScannedPaths] = useState([]);
+  const [, setScannedPaths] = useState([]);
   
   // File upload state
   const [selectedFile, setSelectedFile] = useState(null);
@@ -23,10 +24,122 @@ export default function PendriveImportModal({ isOpen, onClose, onImportSuccess, 
   const [importing, setImporting] = useState(false);
   const [importResult, setImportResult] = useState(null);
 
+  // DB Vendors & Encrypted EIP Mapping State
+  const [dbVendors, setDbVendors] = useState([]);
+  const [isEncryptedFile, setIsEncryptedFile] = useState(false);
+  const [mappedRows, setMappedRows] = useState([]);
+  const [committing, setCommitting] = useState(false);
+
+  // Fetch DB Vendors when modal opens
+  useEffect(() => {
+    if (isOpen) {
+      getVendors().then(res => {
+        setDbVendors(res.data || []);
+      }).catch(() => {});
+    }
+  }, [isOpen]);
+
+  // Auto match vendor by record number
+  const handleEncryptedFileResult = (resData) => {
+    setIsEncryptedFile(true);
+    const recs = resData.records || resData.rows || [];
+    const todayStr = new Date().toISOString().split('T')[0];
+
+    const vendors = dbVendors || [];
+    const rows = recs.map((r, idx) => {
+      const recNum = r.recordNumber || (idx + 1);
+      const recNumStr = String(recNum);
+
+      // Match vendor by memberId or numeric userId
+      const matched = vendors.find(v => {
+        if (v.memberId && String(v.memberId).trim() === recNumStr) return true;
+        if (v.userId && v.userId.replace(/\D/g, '') === recNumStr) return true;
+        if (v.userId && v.userId.toLowerCase().endsWith(recNumStr)) return true;
+        return false;
+      }) || (vendors.length > 0 ? vendors[idx % vendors.length] : null);
+
+      const rDateStr = r.dateStr || todayStr;
+      const parsedDate = new Date(rDateStr);
+      const validDateIso = !isNaN(parsedDate.getTime()) ? parsedDate.toISOString() : new Date().toISOString();
+
+      return {
+        recordNumber: recNum,
+        vendorDbId: matched ? matched.id : (vendors[0]?.id || ''),
+        quantity: r.quantity || '',
+        fat: r.fat || '',
+        snf: r.snf || 8.5,
+        shift: r.shift || 'MORNING',
+        date: validDateIso,
+        dateStr: rDateStr,
+      };
+    });
+    setMappedRows(rows);
+    if (showToast) showToast(`Encrypted EIP file detected! Loaded ${rows.length} record(s) for vendor mapping.`, 'info');
+  };
+
+  const handleRowChange = (index, field, value) => {
+    setMappedRows(prev => {
+      const copy = [...prev];
+      copy[index] = { ...copy[index], [field]: value };
+      return copy;
+    });
+  };
+
+  const handleCommitMappedRows = async () => {
+    const validRows = mappedRows.filter(r => r.vendorDbId && parseFloat(r.quantity) > 0);
+    if (validRows.length === 0) {
+      if (showToast) showToast('Please select a vendor and enter Quantity (> 0) for at least one record.', 'error');
+      return;
+    }
+
+    setCommitting(true);
+    try {
+      const preparedRows = validRows.map(r => {
+        const qty = parseFloat(r.quantity) || 0;
+        const fat = parseFloat(r.fat) || 0;
+        const snf = parseFloat(r.snf) || 8.5;
+        const baseRate = 40.0;
+        const qualityBonus = fat > 3.5 ? (fat - 3.5) * 5.0 : 0;
+        const totalPrice = qty * (baseRate + qualityBonus);
+
+        return {
+          vendorDbId: r.vendorDbId,
+          quantity: qty,
+          fat: fat,
+          snf: snf,
+          shift: r.shift || 'MORNING',
+          baseRate: baseRate,
+          qualityBonus: qualityBonus,
+          totalPrice: parseFloat(totalPrice.toFixed(2)),
+          date: r.date,
+        };
+      });
+
+      const res = await uploadCommit({
+        selectedRows: preparedRows,
+        fileName: selectedFile?.name || 'LOG_010826_M.eip',
+      });
+
+      if (res.data && res.data.importedCount > 0) {
+        if (showToast) showToast(`Successfully imported ${res.data.importedCount} collection records!`);
+        if (onImportSuccess) onImportSuccess(res.data);
+        setImportResult(res.data);
+        setIsEncryptedFile(false);
+      } else {
+        if (showToast) showToast(res.data?.errors?.[0] || 'Error importing records', 'error');
+      }
+    } catch (err) {
+      if (showToast) showToast(err.response?.data?.message || 'Error committing mapped records', 'error');
+    } finally {
+      setCommitting(false);
+    }
+  };
+
   // Scan drives on open if tab is scan
-  const handleScanDrives = async () => {
+  const handleScanDrives = useCallback(async () => {
     setScanning(true);
     setImportResult(null);
+    setIsEncryptedFile(false);
     try {
       const res = await scanExternalDrives();
       setDetectedFiles(res.data?.files || []);
@@ -36,17 +149,28 @@ export default function PendriveImportModal({ isOpen, onClose, onImportSuccess, 
       } else {
         if (showToast) showToast(`Detected ${res.data.files.length} collection file(s) on USB Pendrive!`);
       }
-    } catch (err) {
+    } catch {
       if (showToast) showToast('Failed to scan external drive letters', 'error');
     } finally {
       setScanning(false);
     }
-  };
+  }, [showToast]);
 
   useEffect(() => {
-    if (isOpen && activeTab === 'scan') {
-      handleScanDrives();
-    }
+    if (!isOpen || activeTab !== 'scan') return undefined;
+    let cancelled = false;
+    (async () => {
+      try {
+        const res = await scanExternalDrives();
+        if (!cancelled) {
+          setDetectedFiles(res.data?.files || []);
+          setScannedPaths(res.data?.scannedPaths || []);
+        }
+      } catch {
+        // silent initial scan
+      }
+    })();
+    return () => { cancelled = true; };
   }, [isOpen, activeTab]);
 
   const handleFileChange = (e) => {
@@ -54,10 +178,10 @@ export default function PendriveImportModal({ isOpen, onClose, onImportSuccess, 
     if (!file) return;
     setSelectedFile(file);
     setImportResult(null);
+    setIsEncryptedFile(false);
 
     const ext = file.name.split('.').pop().toLowerCase();
     const isBinary = ['xlsx', 'xls', 'dat', 'bin'].includes(ext);
-    // .eip is a text-based DPU milk analyzer format — read as text
 
     const reader = new FileReader();
     reader.onload = (event) => {
@@ -77,17 +201,22 @@ export default function PendriveImportModal({ isOpen, onClose, onImportSuccess, 
   const handleImportScannedFile = async (fileObj) => {
     setImporting(true);
     setImportResult(null);
+    setIsEncryptedFile(false);
     try {
       const res = await importExternalDrive({
         filePath: fileObj.filePath,
         fileName: fileObj.fileName,
       });
-      setImportResult(res.data);
-      if (res.data.importedCount > 0) {
-        if (showToast) showToast(`Successfully imported ${res.data.importedCount} records from ${fileObj.fileName}!`);
-        if (onImportSuccess) onImportSuccess(res.data);
-      } else if (res.data.errors && res.data.errors.length > 0) {
-        if (showToast) showToast(res.data.errors[0], 'error');
+      if (res.data.isEncrypted) {
+        handleEncryptedFileResult(res.data, fileObj.fileName);
+      } else {
+        setImportResult(res.data);
+        if (res.data.importedCount > 0) {
+          if (showToast) showToast(`Successfully imported ${res.data.importedCount} records from ${fileObj.fileName}!`);
+          if (onImportSuccess) onImportSuccess(res.data);
+        } else if (res.data.errors && res.data.errors.length > 0) {
+          if (showToast) showToast(res.data.errors[0], 'error');
+        }
       }
     } catch (err) {
       if (showToast) showToast(err.response?.data?.message || 'Error executing USB Pendrive import', 'error');
@@ -103,17 +232,22 @@ export default function PendriveImportModal({ isOpen, onClose, onImportSuccess, 
     }
     setImporting(true);
     setImportResult(null);
+    setIsEncryptedFile(false);
     try {
       const res = await importExternalDrive({
         fileContent,
         fileName: selectedFile?.name || 'pendrive_upload.txt',
       });
-      setImportResult(res.data);
-      if (res.data.importedCount > 0) {
-        if (showToast) showToast(`Successfully imported ${res.data.importedCount} records!`);
-        if (onImportSuccess) onImportSuccess(res.data);
-      } else if (res.data.errors && res.data.errors.length > 0) {
-        if (showToast) showToast(res.data.errors[0], 'error');
+      if (res.data.isEncrypted) {
+        handleEncryptedFileResult(res.data, selectedFile?.name);
+      } else {
+        setImportResult(res.data);
+        if (res.data.importedCount > 0) {
+          if (showToast) showToast(`Successfully imported ${res.data.importedCount} records!`);
+          if (onImportSuccess) onImportSuccess(res.data);
+        } else if (res.data.errors && res.data.errors.length > 0) {
+          if (showToast) showToast(res.data.errors[0], 'error');
+        }
       }
     } catch (err) {
       if (showToast) showToast(err.response?.data?.message || 'Error importing pendrive file', 'error');
@@ -130,16 +264,21 @@ export default function PendriveImportModal({ isOpen, onClose, onImportSuccess, 
     }
     setImporting(true);
     setImportResult(null);
+    setIsEncryptedFile(false);
     try {
       const res = await importExternalDrive({
         filePath: customPath.trim(),
       });
-      setImportResult(res.data);
-      if (res.data.importedCount > 0) {
-        if (showToast) showToast(`Successfully imported ${res.data.importedCount} records!`);
-        if (onImportSuccess) onImportSuccess(res.data);
-      } else if (res.data.errors && res.data.errors.length > 0) {
-        if (showToast) showToast(res.data.errors[0], 'error');
+      if (res.data.isEncrypted) {
+        handleEncryptedFileResult(res.data, customPath.trim());
+      } else {
+        setImportResult(res.data);
+        if (res.data.importedCount > 0) {
+          if (showToast) showToast(`Successfully imported ${res.data.importedCount} records!`);
+          if (onImportSuccess) onImportSuccess(res.data);
+        } else if (res.data.errors && res.data.errors.length > 0) {
+          if (showToast) showToast(res.data.errors[0], 'error');
+        }
       }
     } catch (err) {
       if (showToast) showToast(err.response?.data?.message || 'Error fetching file from path', 'error');
@@ -160,7 +299,7 @@ export default function PendriveImportModal({ isOpen, onClose, onImportSuccess, 
           background: '#ffffff',
           borderRadius: 28,
           width: '100%',
-          maxWidth: 620,
+          maxWidth: 720,
           boxShadow: '0 25px 60px -15px rgba(0,0,0,0.3)',
           overflow: 'hidden',
           border: '1px solid #e2e8f0',
@@ -198,7 +337,7 @@ export default function PendriveImportModal({ isOpen, onClose, onImportSuccess, 
             return (
               <button
                 key={tab.id}
-                onClick={() => { setActiveTab(tab.id); setImportResult(null); }}
+                onClick={() => { setActiveTab(tab.id); setImportResult(null); setIsEncryptedFile(false); }}
                 style={{
                   flex: 1,
                   padding: '12px 8px',
@@ -226,7 +365,7 @@ export default function PendriveImportModal({ isOpen, onClose, onImportSuccess, 
         <div style={{ padding: 28, maxHeight: '65vh', overflowY: 'auto' }}>
           
           {/* TAB 1: Auto-Detect Pendrives */}
-          {activeTab === 'scan' && (
+          {activeTab === 'scan' && !isEncryptedFile && (
             <div>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16 }}>
                 <div>
@@ -268,7 +407,7 @@ export default function PendriveImportModal({ isOpen, onClose, onImportSuccess, 
                         borderRadius: 16,
                         padding: 16,
                         display: 'flex',
-                        justify: 'space-between',
+                        justifyContent: 'space-between',
                         alignItems: 'center',
                         boxShadow: '0 2px 8px rgba(0,0,0,0.02)',
                       }}
@@ -304,7 +443,7 @@ export default function PendriveImportModal({ isOpen, onClose, onImportSuccess, 
           )}
 
           {/* TAB 2: File Upload / Browse */}
-          {activeTab === 'upload' && (
+          {activeTab === 'upload' && !isEncryptedFile && (
             <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
               <div>
                 <label style={{ display: 'block', fontSize: '0.75rem', fontWeight: 800, color: '#059669', textTransform: 'uppercase', marginBottom: 8 }}>
@@ -341,7 +480,7 @@ export default function PendriveImportModal({ isOpen, onClose, onImportSuccess, 
           )}
 
           {/* TAB 3: Direct Path */}
-          {activeTab === 'path' && (
+          {activeTab === 'path' && !isEncryptedFile && (
             <form onSubmit={handleImportCustomPath} style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
               <div>
                 <label style={{ display: 'block', fontSize: '0.75rem', fontWeight: 800, color: '#059669', textTransform: 'uppercase', marginBottom: 6 }}>
@@ -369,9 +508,131 @@ export default function PendriveImportModal({ isOpen, onClose, onImportSuccess, 
             </form>
           )}
 
+          {/* ENCRYPTED EIP FILE VENDOR NUMBER MAPPING CARD */}
+          {isEncryptedFile && (
+            <motion.div
+              initial={{ opacity: 0, scale: 0.98 }}
+              animate={{ opacity: 1, scale: 1 }}
+              style={{ background: '#f8fafc', border: '1.5px solid #059669', borderRadius: 20, padding: 20 }}
+            >
+              <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 14 }}>
+                <div style={{ width: 38, height: 38, borderRadius: 12, background: '#ecfdf5', color: '#059669', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                  <Lock size={20} />
+                </div>
+                <div>
+                  <h4 style={{ margin: 0, fontWeight: 800, color: '#0f172a', fontSize: '1rem' }}>
+                    Everest DPU Encrypted File (.eip) — Record Assignment
+                  </h4>
+                  <p style={{ margin: '2px 0 0', color: '#64748b', fontSize: '0.78rem' }}>
+                    Assign each record number (1, 2, 3...) to a database vendor and enter CRT measurements.
+                  </p>
+                </div>
+              </div>
+
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 12, maxHeight: 300, overflowY: 'auto', paddingRight: 4 }}>
+                {mappedRows.map((row, idx) => (
+                  <div
+                    key={idx}
+                    style={{
+                      background: '#ffffff',
+                      border: '1px solid #cbd5e1',
+                      borderRadius: 14,
+                      padding: 14,
+                      display: 'grid',
+                      gridTemplateColumns: '90px 1.5fr 1fr 1fr 1fr',
+                      gap: 10,
+                      alignItems: 'center',
+                    }}
+                  >
+                    <div>
+                      <span style={{ fontSize: '0.7rem', color: '#64748b', fontWeight: 700, display: 'block' }}>Record</span>
+                      <strong style={{ fontSize: '0.9rem', color: '#059669' }}>#{row.recordNumber}</strong>
+                    </div>
+
+                    <div>
+                      <label style={{ fontSize: '0.7rem', color: '#475569', fontWeight: 700, display: 'block', marginBottom: 2 }}>Vendor</label>
+                      <select
+                        value={row.vendorDbId}
+                        onChange={e => handleRowChange(idx, 'vendorDbId', e.target.value)}
+                        className="form-input"
+                        style={{ padding: '6px 8px', fontSize: '0.8rem', width: '100%' }}
+                      >
+                        <option value="">Select Vendor</option>
+                        {dbVendors.map(v => (
+                          <option key={v.id} value={v.id}>
+                            {v.name} ({v.userId}{v.memberId ? ` / M#${v.memberId}` : ''})
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+
+                    <div>
+                      <label style={{ fontSize: '0.7rem', color: '#475569', fontWeight: 700, display: 'block', marginBottom: 2 }}>Qty (L)</label>
+                      <input
+                        type="number"
+                        step="0.1"
+                        placeholder="e.g. 5.5"
+                        value={row.quantity}
+                        onChange={e => handleRowChange(idx, 'quantity', e.target.value)}
+                        className="form-input"
+                        style={{ padding: '6px 8px', fontSize: '0.8rem', width: '100%' }}
+                      />
+                    </div>
+
+                    <div>
+                      <label style={{ fontSize: '0.7rem', color: '#475569', fontWeight: 700, display: 'block', marginBottom: 2 }}>Fat %</label>
+                      <input
+                        type="number"
+                        step="0.1"
+                        placeholder="e.g. 4.0"
+                        value={row.fat}
+                        onChange={e => handleRowChange(idx, 'fat', e.target.value)}
+                        className="form-input"
+                        style={{ padding: '6px 8px', fontSize: '0.8rem', width: '100%' }}
+                      />
+                    </div>
+
+                    <div>
+                      <label style={{ fontSize: '0.7rem', color: '#475569', fontWeight: 700, display: 'block', marginBottom: 2 }}>SNF %</label>
+                      <input
+                        type="number"
+                        step="0.1"
+                        placeholder="8.5"
+                        value={row.snf}
+                        onChange={e => handleRowChange(idx, 'snf', e.target.value)}
+                        className="form-input"
+                        style={{ padding: '6px 8px', fontSize: '0.8rem', width: '100%' }}
+                      />
+                    </div>
+                  </div>
+                ))}
+              </div>
+
+              <div style={{ marginTop: 16, display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                <button
+                  type="button"
+                  onClick={() => setIsEncryptedFile(false)}
+                  style={{ padding: '8px 16px', background: '#f1f5f9', color: '#475569', border: 'none', borderRadius: 10, fontWeight: 700, fontSize: '0.8rem', cursor: 'pointer' }}
+                >
+                  Cancel Mapping
+                </button>
+
+                <button
+                  type="button"
+                  onClick={handleCommitMappedRows}
+                  disabled={committing}
+                  className="btn-primary"
+                  style={{ padding: '10px 20px', borderRadius: 12, fontSize: '0.88rem' }}
+                >
+                  <Check size={16} /> {committing ? 'Importing Mapped Records...' : `Import ${mappedRows.length} Record(s)`}
+                </button>
+              </div>
+            </motion.div>
+          )}
+
           {/* Import Execution Result Card */}
           <AnimatePresence>
-            {importResult && (
+            {importResult && !isEncryptedFile && (
               <motion.div
                 initial={{ opacity: 0, y: 10 }}
                 animate={{ opacity: 1, y: 0 }}

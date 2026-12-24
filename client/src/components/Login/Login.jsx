@@ -101,6 +101,7 @@ const Login = () => {
 
       {/* Main Glass Card */}
       <motion.div
+        className="login-grid"
         initial={{ opacity: 0, y: 30, scale: 0.96 }}
         animate={{ opacity: 1, y: 0, scale: 1 }}
         transition={{ type: 'spring', stiffness: 300, damping: 28 }}
@@ -121,7 +122,7 @@ const Login = () => {
         }}
       >
         {/* Left Side — Branding & Features */}
-        <div style={{
+        <div className="login-branding-col" style={{
           padding: '48px 40px',
           background: 'linear-gradient(145deg, rgba(6, 78, 59, 0.7), rgba(2, 44, 34, 0.9))',
           borderRight: '1px solid rgba(255, 255, 255, 0.08)',

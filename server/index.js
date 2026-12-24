@@ -20,7 +20,7 @@ app.use(helmet({
       styleSrc:   ["'self'", "'unsafe-inline'", "https://fonts.googleapis.com"],
       fontSrc:    ["'self'", "https://fonts.gstatic.com"],
       imgSrc:     ["'self'", "data:", "blob:", "https:"],
-      connectSrc: ["'self'", "http://localhost:5000", "https://*.supabase.co"],
+      connectSrc: ["'self'", "http://localhost:5000"],
     },
   },
   crossOriginEmbedderPolicy: false,

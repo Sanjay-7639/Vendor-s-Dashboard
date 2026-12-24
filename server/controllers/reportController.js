@@ -3,11 +3,29 @@ const prisma = require('../utils/prisma');
 // ── Helper: build date range ──────────────────────────────────────────────
 const dateRange = (start, end) => ({ gte: new Date(start), lte: new Date(end) });
 
-// ── Helper: enforce vendor scope ──────────────────────────────────────────
-const scopedWhere = (req, extra = {}) => {
+// ── Helper: enforce vendor OR supervisor route scope ───────────────────────
+const getScopedWhere = async (req, extra = {}) => {
   const where = { ...extra };
-  if (req.vendorId) where.vendorId = req.vendorId;
+  if (req.vendorId) {
+    where.vendorId = req.vendorId;
+  } else if (req.user && req.user.role === 'SUPERVISOR') {
+    const supervisedRoutes = await prisma.route.findMany({
+      where: { supervisorId: req.user.id },
+      select: { id: true },
+    });
+    where.vendor = { routeId: { in: supervisedRoutes.map((r) => r.id) } };
+  }
   return where;
+};
+
+const checkSupervisorVendorAccess = async (req, vendor) => {
+  if (req.user?.role !== 'SUPERVISOR') return true;
+  if (!vendor || !vendor.routeId) return false;
+  const route = await prisma.route.findFirst({
+    where: { id: vendor.routeId, supervisorId: req.user.id },
+    select: { id: true },
+  });
+  return Boolean(route);
 };
 
 // ── Shift Report ──────────────────────────────────────────────────────────
@@ -17,8 +35,9 @@ const getShiftReport = async (req, res) => {
   try {
     const start = new Date(date);
     const end   = new Date(date); end.setDate(end.getDate() + 1);
+    const where = await getScopedWhere(req, { shift, date: { gte: start, lt: end } });
     const records = await prisma.dailyRecord.findMany({
-      where: scopedWhere(req, { shift, date: { gte: start, lt: end } }),
+      where,
       include: { vendor: { select: { name: true, userId: true, route: { select: { name: true } } } } },
       orderBy: { date: 'asc' },
     });
@@ -37,9 +56,10 @@ const getDailyReport = async (req, res) => {
   try {
     const start = new Date(date);
     const end   = new Date(date); end.setDate(end.getDate() + 1);
+    const where = await getScopedWhere(req, { date: { gte: start, lt: end } });
     const records = await prisma.dailyRecord.findMany({
-      where: scopedWhere(req, { date: { gte: start, lt: end } }),
-      include: { vendor: { select: { name: true, userId: true } } },
+      where,
+      include: { vendor: { select: { name: true, userId: true, route: { select: { name: true } } } } },
       orderBy: [{ shift: 'asc' }, { date: 'asc' }],
     });
     const summary = { morning: { qty: 0, earn: 0, count: 0 }, evening: { qty: 0, earn: 0, count: 0 }, total: { qty: 0, earn: 0, count: 0 } };
@@ -61,12 +81,12 @@ const getWeeklyReport = async (req, res) => {
   try {
     const start = new Date(startDate);
     const end   = new Date(startDate); end.setDate(end.getDate() + 7);
+    const where = await getScopedWhere(req, { date: { gte: start, lt: end } });
     const records = await prisma.dailyRecord.findMany({
-      where: scopedWhere(req, { date: { gte: start, lt: end } }),
+      where,
       include: { vendor: { select: { name: true, userId: true } } },
       orderBy: { date: 'asc' },
     });
-    // Group by day
     const byDay = {};
     records.forEach(r => {
       const day = new Date(r.date).toISOString().split('T')[0];
@@ -91,9 +111,10 @@ const get10DayReport = async (req, res) => {
   try {
     const start = new Date(startDate);
     const end   = new Date(startDate); end.setDate(end.getDate() + 10);
+    const where = await getScopedWhere(req, { date: { gte: start, lt: end } });
     const records = await prisma.dailyRecord.findMany({
-      where: scopedWhere(req, { date: { gte: start, lt: end } }),
-      include: { vendor: { select: { name: true, userId: true } } },
+      where,
+      include: { vendor: { select: { name: true, userId: true, route: { select: { name: true } } } } },
       orderBy: { date: 'asc' },
     });
     const totalQty  = records.reduce((a, r) => a + r.quantity,   0);
@@ -111,9 +132,10 @@ const getMonthlyReport = async (req, res) => {
   try {
     const start = new Date(year, month - 1, 1);
     const end   = new Date(year, month, 1);
+    const where = await getScopedWhere(req, { date: { gte: start, lt: end } });
     const records = await prisma.dailyRecord.findMany({
-      where: scopedWhere(req, { date: { gte: start, lt: end } }),
-      include: { vendor: { select: { name: true, userId: true } } },
+      where,
+      include: { vendor: { select: { name: true, userId: true, route: { select: { name: true } } } } },
       orderBy: { date: 'asc' },
     });
     const totalQty  = records.reduce((a, r) => a + r.quantity,   0);
@@ -128,18 +150,20 @@ const getMonthlyReport = async (req, res) => {
 const getVendorReport = async (req, res) => {
   const { id } = req.params;
   const { startDate, endDate } = req.query;
-  // Vendor can only view their own
   if (req.user.role === 'VENDOR' && id !== req.user.id) {
     return res.status(403).json({ message: 'Forbidden' });
   }
   try {
+    const vendor = await prisma.user.findUnique({ where: { id }, select: { id: true, name: true, userId: true, routeId: true, route: true } });
+    if (!(await checkSupervisorVendorAccess(req, vendor))) {
+      return res.status(403).json({ message: 'Forbidden: Vendor is not on your assigned route.' });
+    }
     const where = { vendorId: id };
     if (startDate && endDate) where.date = dateRange(startDate, endDate);
     const records = await prisma.dailyRecord.findMany({
       where,
       orderBy: { date: 'desc' },
     });
-    const vendor = await prisma.user.findUnique({ where: { id }, select: { name: true, userId: true, route: true } });
     const totalQty  = records.reduce((a, r) => a + r.quantity,   0);
     const totalEarn = records.reduce((a, r) => a + r.totalPrice, 0);
     res.json({ vendor, records, totalQty, totalEarn });
@@ -152,11 +176,11 @@ const getVendorReport = async (req, res) => {
 const getPaymentReport = async (req, res) => {
   const { startDate, endDate } = req.query;
   try {
-    const where = scopedWhere(req);
+    const where = await getScopedWhere(req);
     if (startDate && endDate) where.date = dateRange(startDate, endDate);
     const records = await prisma.dailyRecord.findMany({
       where,
-      include: { vendor: { select: { name: true, userId: true } } },
+      include: { vendor: { select: { name: true, userId: true, route: { select: { name: true } } } } },
     });
     // Group by vendor
     const byVendor = {};
@@ -177,7 +201,7 @@ const getPaymentReport = async (req, res) => {
 const getCollectionReport = async (req, res) => {
   const { startDate, endDate } = req.query;
   try {
-    const where = scopedWhere(req);
+    const where = await getScopedWhere(req);
     if (startDate && endDate) where.date = dateRange(startDate, endDate);
     const records = await prisma.dailyRecord.findMany({
       where,
@@ -199,20 +223,54 @@ const getCollectionReport = async (req, res) => {
   }
 };
 
-// ── Outstanding Report (vendors with no recent payment records) ───────────
+// ── Outstanding / Net Payable Report (zero N+1 groupBy) ───────────────────
 const getOutstandingReport = async (req, res) => {
   try {
-    const vendors = await prisma.user.findMany({
-      where: { role: 'VENDOR', isActive: true },
-      include: { records: { orderBy: { date: 'desc' }, take: 1 } },
+    let routeFilter = {};
+    if (req.user?.role === 'SUPERVISOR') {
+      const supervisedRoutes = await prisma.route.findMany({
+        where: { supervisorId: req.user.id },
+        select: { id: true },
+      });
+      routeFilter = { routeId: { in: supervisedRoutes.map((r) => r.id) } };
+    }
+
+    const [vendors, milkGroups, feedGroups] = await Promise.all([
+      prisma.user.findMany({
+        where: { role: 'VENDOR', isActive: true, ...routeFilter },
+        select: { id: true, userId: true, name: true, route: { select: { name: true } } },
+        orderBy: { userId: 'asc' },
+      }),
+      prisma.dailyRecord.groupBy({
+        by: ['vendorId'],
+        _sum: { quantity: true, totalPrice: true },
+        _max: { date: true },
+      }),
+      prisma.cattleFeed.groupBy({
+        by: ['vendorId'],
+        _sum: { totalPrice: true },
+      }),
+    ]);
+
+    const milkMap = new Map(milkGroups.map((m) => [m.vendorId, m]));
+    const feedMap = new Map(feedGroups.map((f) => [f.vendorId, f._sum.totalPrice || 0]));
+
+    const outstanding = vendors.map((v) => {
+      const m = milkMap.get(v.id);
+      const grossEarnings = m?._sum?.totalPrice || 0;
+      const feedDeductions = feedMap.get(v.id) || 0;
+      return {
+        id: v.id,
+        userId: v.userId,
+        name: v.name,
+        routeName: v.route?.name || 'Unassigned',
+        lastRecord: m?._max?.date || null,
+        totalLitres: m?._sum?.quantity || 0,
+        grossEarnings,
+        feedDeductions,
+        totalDue: Number((grossEarnings - feedDeductions).toFixed(2)),
+      };
     });
-    const outstanding = vendors.map(v => ({
-      id:         v.id,
-      userId:     v.userId,
-      name:       v.name,
-      lastRecord: v.records[0]?.date || null,
-      totalDue:   0, // Placeholder — would integrate payment model
-    }));
     res.json(outstanding);
   } catch (error) {
     res.status(500).json({ message: 'Error generating outstanding report', error: error.message });
@@ -227,10 +285,13 @@ const getLedgerReport = async (req, res) => {
   }
   const { startDate, endDate } = req.query;
   try {
+    const vendor = await prisma.user.findUnique({ where: { id }, select: { id: true, name: true, userId: true, routeId: true } });
+    if (!(await checkSupervisorVendorAccess(req, vendor))) {
+      return res.status(403).json({ message: 'Forbidden: Vendor is not on your assigned route.' });
+    }
     const where = { vendorId: id };
     if (startDate && endDate) where.date = dateRange(startDate, endDate);
     const records = await prisma.dailyRecord.findMany({ where, orderBy: { date: 'asc' } });
-    const vendor  = await prisma.user.findUnique({ where: { id }, select: { name: true, userId: true } });
     let runningTotal = 0;
     const ledger = records.map(r => {
       runningTotal += r.totalPrice;

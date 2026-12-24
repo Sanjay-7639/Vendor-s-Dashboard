@@ -189,7 +189,7 @@ const executeDpuImport = async (prisma, dpuConfig = null, syncType = 'MANUAL', r
       const vendors = await prisma.user.findMany({ where: { role: 'VENDOR' } });
       const vendorMap = new Map(vendors.map(v => [v.userId, v.id]));
 
-      updateProgress('SAVING', 90, 100, 'Persisting valid collection entries to Supabase DB...');
+      updateProgress('SAVING', 90, 100, 'Persisting valid collection entries to PostgreSQL...');
 
       for (let r of records) {
         const vendorDbId = vendorMap.get(r.vendorUserId);
@@ -207,6 +207,7 @@ const executeDpuImport = async (prisma, dpuConfig = null, syncType = 'MANUAL', r
         }
 
         try {
+          const baseRate = r.rate || (r.fat * 8.5);
           await prisma.dailyRecord.create({
             data: {
               vendorId: vendorDbId,
@@ -214,7 +215,9 @@ const executeDpuImport = async (prisma, dpuConfig = null, syncType = 'MANUAL', r
               fat: r.fat,
               snf: r.snf,
               shift: r.shift === 'MORNING' ? 'MORNING' : 'EVENING',
-              totalPrice: r.amount,
+              baseRate,
+              qualityBonus: 0,
+              totalPrice: r.amount || (r.quantity * baseRate),
             },
           });
           importedCount++;

@@ -2,13 +2,14 @@ import { useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import DashboardLayout from '../Layout/DashboardLayout';
 import useApi from '../../hooks/useApi';
-import useToast, { Toast } from '../../hooks/useToast';
+import useToast from '../../hooks/useToast';
+import { Toast } from '../Common/ToastBanner';
 import {
   getVendors, createVendor, updateVendor,
   deleteVendor, toggleVendorStatus,
 } from '../../services/vendorService';
-import { getSupervisors } from '../../services/vendorService';
 import { getRoutes } from '../../services/routeService';
+import { verifyIfsc } from '../../services/bankService';
 import { resetPassword } from '../../services/authService';
 import BankDetailsModal from './BankDetailsModal';
 import MemberRecordsModal from '../Supervisor/MemberRecordsModal';
@@ -74,7 +75,6 @@ const emptyForm = { userId: '', name: '', password: '', contact: '', address: ''
 export default function AdminVendors() {
   const { data: vendors = [], loading, refetch }       = useApi(getVendors, []);
   const { data: routes  = [] }                          = useApi(getRoutes, []);
-  const { data: supervisors = [] }                      = useApi(getSupervisors, []);
   const { toast, showToast }                            = useToast();
 
   const [search,              setSearch]              = useState('');
@@ -86,6 +86,8 @@ export default function AdminVendors() {
   const [bankModalItem,       setBankModalItem]       = useState(null);
   const [recordsVendor,       setRecordsVendor]       = useState(null);
   const [form,                setForm]                = useState(emptyForm);
+  const [editInitialForm,     setEditInitialForm]     = useState(null);
+  const [ifscRevertSnap,      setIfscRevertSnap]      = useState(null);
   const [newPass,             setNewPass]             = useState('');
   const [saving,              setSaving]              = useState(false);
 
@@ -157,7 +159,8 @@ export default function AdminVendors() {
 
   const openEdit = (v) => {
     setEditItem(v);
-    setForm({
+    setIfscRevertSnap(null);
+    const loaded = {
       userId: v.userId || '',
       memberId: v.memberId || '',
       name: v.name || '',
@@ -170,7 +173,9 @@ export default function AdminVendors() {
       branch: v.bankDetails?.branch || '',
       district: v.bankDetails?.district || '',
       state: v.bankDetails?.state || '',
-    });
+    };
+    setForm(loaded);
+    setEditInitialForm(loaded);
   };
 
   const handleEdit = async (e) => {
@@ -203,23 +208,50 @@ export default function AdminVendors() {
   const verifyIfscInModal = async () => {
     if (!form.ifscCode) return;
     try {
-      const res = await fetch(`https://ifsc.razorpay.com/${form.ifscCode.trim().toUpperCase()}`);
-      if (res.ok) {
-        const data = await res.json();
+      const prevBankSnap = {
+        ifscCode: form.ifscCode,
+        bankName: form.bankName,
+        branch: form.branch,
+        district: form.district,
+        state: form.state,
+      };
+      const res = await verifyIfsc(form.ifscCode.trim().toUpperCase());
+      const data = res.data;
+      if (data?.valid) {
+        setIfscRevertSnap(prevBankSnap);
         setForm(f => ({
           ...f,
-          bankName: data.BANK || f.bankName,
-          branch: data.BRANCH || f.branch,
-          district: data.DISTRICT || f.district,
-          state: data.STATE || f.state,
+          ifscCode: data.ifsc || f.ifscCode,
+          bankName: data.bank || f.bankName,
+          branch: data.branch || f.branch,
+          district: data.district || f.district,
+          state: data.state || f.state,
         }));
-        showToast('✅ Bank details verified via IFSC!');
+        showToast(
+          data.rectifiedFrom
+            ? `✅ Rectified IFSC ${data.rectifiedFrom} -> ${data.ifsc} (${data.bank})`
+            : '✅ Bank details verified via IFSC!'
+        );
       } else {
-        showToast('IFSC Code lookup failed', 'warning');
+        showToast(data?.message || 'IFSC Code lookup failed', 'warning');
       }
-    } catch (_) {
-      showToast('Error looking up IFSC code', 'warning');
+    } catch (err) {
+      showToast(err.response?.data?.message || 'Invalid IFSC code', 'warning');
     }
+  };
+
+  const revertIfscSnapshot = () => {
+    if (!ifscRevertSnap) return;
+    setForm(f => ({ ...f, ...ifscRevertSnap }));
+    setIfscRevertSnap(null);
+    showToast('↩ Reverted IFSC & auto-filled bank fields', 'info');
+  };
+
+  const revertEditForm = () => {
+    if (!editInitialForm) return;
+    setForm(editInitialForm);
+    setIfscRevertSnap(null);
+    showToast('↩ Reverted all unsaved edits back to saved profile', 'info');
   };
 
   /* ── Render ────────────────────────────────────────────────────────────── */
@@ -268,7 +300,14 @@ export default function AdminVendors() {
           </div>
         </div>
 
-        <div style={{ display: 'flex', gap: 10 }}>
+        <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
+          <motion.button
+            whileHover={{ scale: 1.03 }} whileTap={{ scale: 0.97 }}
+            onClick={() => window.location.href = '/admin/bank-bulk-update'}
+            style={{ background: '#fffbeb', color: '#b45309', border: '1px solid #fde68a', borderRadius: 10, padding: '10px 18px', fontSize: '0.875rem', fontWeight: 700, cursor: 'pointer' }}
+          >
+            🏦 Bulk Account Update
+          </motion.button>
           <motion.button
             whileHover={{ scale: 1.03 }} whileTap={{ scale: 0.97 }}
             onClick={() => window.location.href = '/admin/vendors/bulk-import'}
@@ -576,13 +615,24 @@ export default function AdminVendors() {
                       style={{ ...fieldStyle, fontWeight: 700, letterSpacing: '1px' }}
                     />
                   </div>
-                  <button
-                    type="button"
-                    onClick={verifyIfscInModal}
-                    style={{ padding: '10px 14px', background: '#e0e7ff', color: '#4338ca', border: 'none', borderRadius: 10, fontSize: '0.78rem', fontWeight: 800, cursor: 'pointer' }}
-                  >
-                    🔍 Verify IFSC
-                  </button>
+                  <div style={{ display: 'flex', gap: 6 }}>
+                    <button
+                      type="button"
+                      onClick={verifyIfscInModal}
+                      style={{ padding: '10px 14px', background: '#e0e7ff', color: '#4338ca', border: 'none', borderRadius: 10, fontSize: '0.78rem', fontWeight: 800, cursor: 'pointer' }}
+                    >
+                      🔍 Verify IFSC
+                    </button>
+                    {ifscRevertSnap && (
+                      <button
+                        type="button"
+                        onClick={revertIfscSnapshot}
+                        style={{ padding: '10px 12px', background: '#fffbeb', color: '#b45309', border: '1px solid #fde68a', borderRadius: 10, fontSize: '0.78rem', fontWeight: 800, cursor: 'pointer' }}
+                      >
+                        ↩ Revert IFSC
+                      </button>
+                    )}
+                  </div>
                 </div>
                 <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
                   <div>
@@ -639,11 +689,17 @@ export default function AdminVendors() {
             </div>
 
             {/* Modal Buttons */}
-            <div style={{ display: 'flex', gap: 10, marginTop: 6 }}>
+            <div style={{ display: 'flex', gap: 10, marginTop: 6, flexWrap: 'wrap' }}>
               <motion.button type="submit" whileTap={{ scale: 0.97 }} disabled={saving}
                 style={{ flex: 1, padding: 13, background: 'linear-gradient(135deg,#16a34a,#15803d)', color: 'white', border: 'none', borderRadius: 12, fontWeight: 800, fontSize: '0.9rem', cursor: 'pointer', boxShadow: '0 4px 12px rgba(22,163,74,0.3)' }}>
                 {saving ? 'Saving Changes...' : 'Save All Vendor & Bank Changes'}
               </motion.button>
+              {editInitialForm && JSON.stringify(form) !== JSON.stringify(editInitialForm) && (
+                <button type="button" onClick={revertEditForm}
+                  style={{ padding: '13px 16px', background: '#fffbeb', color: '#b45309', border: '1px solid #fde68a', borderRadius: 12, fontWeight: 700, cursor: 'pointer' }}>
+                  ↩ Revert Changes
+                </button>
+              )}
               <button type="button" onClick={() => setEditItem(null)}
                 style={{ padding: '13px 20px', background: '#f1f5f9', color: '#64748b', border: 'none', borderRadius: 12, fontWeight: 700, cursor: 'pointer' }}>
                 Cancel

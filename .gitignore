@@ -43,3 +43,9 @@ server/err*.txt
 server/out*.txt
 server/prisma_err.txt
 server/server_start.log
+
+# Local database backups & dumps (contain sensitive business data and env snapshots)
+MilkFlow-Backups/
+*.dump
+*.bak
+*.sql.gz

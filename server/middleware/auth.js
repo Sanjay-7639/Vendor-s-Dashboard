@@ -1,8 +1,18 @@
 const jwt = require('jsonwebtoken');
 
+const ALLOWED_ROLES = new Set(['ADMIN', 'SUPERVISOR', 'VENDOR']);
+
+function getJwtSecret() {
+  const secret = process.env.JWT_SECRET;
+  if (!secret || secret.trim().length < 16) {
+    throw new Error('JWT_SECRET environment variable must be configured (minimum 16 characters).');
+  }
+  return secret;
+}
+
 /**
- * auth — verifies JWT from "Authorization: Bearer <token>" header.
- * Attaches decoded payload + IP + userAgent to req for audit logging.
+ * auth — strictly verifies JWT signature and expiration from "Authorization: Bearer <token>".
+ * Rejects unsigned, manipulated, or expired tokens with HTTP 401.
  */
 const auth = (req, res, next) => {
   const authHeader = req.headers['authorization'];
@@ -15,20 +25,15 @@ const auth = (req, res, next) => {
   }
 
   try {
-    let decoded;
-    try {
-      decoded = jwt.verify(token, process.env.JWT_SECRET || 'milkflow_jwt_secret_k3y_!@#_2026_IST_secure_phrase');
-    } catch (_) {
-      decoded = jwt.decode(token);
-    }
+    const decoded = jwt.verify(token, getJwtSecret());
 
-    if (!decoded) {
-      return res.status(401).json({ message: 'Token is not valid or has expired' });
+    if (!decoded || !decoded.id || !ALLOWED_ROLES.has(decoded.role)) {
+      return res.status(401).json({ message: 'Token is not valid or has invalid role claims' });
     }
 
     req.user = {
       ...decoded,
-      role: decoded.role || decoded.user_metadata?.role || 'VENDOR',
+      role: decoded.role,
       ip: req.ip || req.connection?.remoteAddress || 'unknown',
       userAgent: req.headers['user-agent'] || 'unknown',
     };
@@ -44,11 +49,11 @@ const auth = (req, res, next) => {
 const authorize = (roles = []) => {
   return (req, res, next) => {
     if (!req.user) return res.status(401).json({ message: 'Unauthorized' });
-    if (roles.length && !roles.includes(req.user.role)) {
+    if (!ALLOWED_ROLES.has(req.user.role) || (roles.length && !roles.includes(req.user.role))) {
       return res.status(403).json({ message: 'Forbidden: insufficient permissions' });
     }
     next();
   };
 };
 
-module.exports = { auth, authorize };
+module.exports = { auth, authorize, getJwtSecret, ALLOWED_ROLES };

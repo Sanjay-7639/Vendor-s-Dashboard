@@ -205,6 +205,33 @@ const processExternalDriveImport = async (prisma, { fileContent, filePath, fileN
     };
   }
 
+  // Handle Encrypted EIP files (.eip) where field values are encrypted
+  if (parsedRecords.length > 0 && parsedRecords[0].isEncrypted) {
+    const durationMs = Date.now() - startTime;
+    if (syncJob) {
+      await prisma.mcuSyncJob.update({
+        where: { id: syncJob.id },
+        data: {
+          status: 'PARSED',
+          recordsReceived: parsedRecords.length,
+          durationMs,
+        },
+      }).catch(() => {});
+    }
+    return {
+      isEncrypted: true,
+      totalFetched: parsedRecords.length,
+      importedCount: 0,
+      rejectedCount: 0,
+      duplicateCount: 0,
+      durationMs,
+      fileName: fileName || (filePath ? path.basename(filePath) : 'External Pendrive File'),
+      records: parsedRecords,
+      errors: [],
+      message: 'Encrypted Everest DPU (.eip) file detected. Assign record numbers to database vendors and CRT values.',
+    };
+  }
+
   // Fetch vendors for validation
   const vendors = await prisma.user.findMany({ where: { role: 'VENDOR' } });
   const vendorMap = new Map();

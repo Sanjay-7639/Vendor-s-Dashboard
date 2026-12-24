@@ -1,7 +1,8 @@
 import { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import DashboardLayout from '../Layout/DashboardLayout';
-import useToast, { Toast } from '../../hooks/useToast';
+import useToast from '../../hooks/useToast';
+import { Toast } from '../Common/ToastBanner';
 import { getSettings, updateSettings } from '../../services/settingsService';
 
 const fadeUp = (d = 0) => ({ initial: { opacity: 0, y: 20 }, animate: { opacity: 1, y: 0 }, transition: { type: 'spring', stiffness: 300, damping: 28, delay: d } });
@@ -119,18 +120,24 @@ export default function AdminSettings() {
   const [loadingTab, setLoadingTab] = useState(false);
   const [saving, setSaving] = useState(false);
 
-  const loadTab = async (tab) => {
-    setLoadingTab(true);
-    try {
-      const r = await getSettings(tab);
-      setValues(r.data);
-    } catch (_) {
-      showToast('Failed to load settings', 'error');
-    }
-    setLoadingTab(false);
-  };
-
-  useEffect(() => { loadTab(activeTab); }, [activeTab]);
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      try {
+        const r = await getSettings(activeTab);
+        if (!cancelled) {
+          setValues(r.data);
+          setLoadingTab(false);
+        }
+      } catch {
+        if (!cancelled) {
+          showToast('Failed to load settings', 'error');
+          setLoadingTab(false);
+        }
+      }
+    })();
+    return () => { cancelled = true; };
+  }, [activeTab, showToast]);
 
   const handleSave = async () => {
     setSaving(true);

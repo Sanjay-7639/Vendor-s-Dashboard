@@ -7,9 +7,7 @@
 
 const XLSX = require('xlsx');
 const { encryptAccountNumber, maskAccountNumber } = require('../utils/crypto');
-
-// IFSC Regex
-const IFSC_REGEX = /^[A-Z]{4}0[A-Z0-9]{6}$/;
+const { IFSC_REGEX, rectifyIfscCode, lookupIfsc } = require('./ifscService');
 
 /**
  * Converts Route Name into a clean prefix string.
@@ -70,27 +68,18 @@ function extractMemberId(rawMemberId) {
   return digitsOnly || str;
 }
 
-/**
- * Fetches bank details via Razorpay IFSC API or MCU service
- */
 async function lookupIfscDetails(ifscCode) {
-  const cleanIfsc = (ifscCode || '').trim().toUpperCase();
-  if (!IFSC_REGEX.test(cleanIfsc)) return null;
-
-  try {
-    const res = await fetch(`https://ifsc.razorpay.com/${cleanIfsc}`);
-    if (res.ok) {
-      const data = await res.json();
-      return {
-        bankName: data.BANK || 'Unknown Bank',
-        branch: data.BRANCH || '',
-        district: data.DISTRICT || '',
-        state: data.STATE || '',
-      };
-    }
-  } catch (_) {}
-
-  return { bankName: 'Verified Bank', branch: '', district: '', state: '' };
+  const res = await lookupIfsc(ifscCode);
+  if (res && res.valid) {
+    return {
+      ifsc: res.ifsc,
+      bankName: res.bank || 'Verified Bank',
+      branch: res.branch || '',
+      district: res.district || '',
+      state: res.state || '',
+    };
+  }
+  return null;
 }
 
 /**
@@ -266,7 +255,8 @@ function extractRowFields(row) {
     const vendorCode = formatVendorCode(memberIdNum, routePrefix);
     const uppercaseName = (rawVendorName || '').toString().trim().toUpperCase();
     const cleanAccountNum = (rawAccountNum || '').toString().replace(/\D/g, '');
-    const cleanIfsc = (rawIfsc || '').toString().trim().toUpperCase();
+    const ifscRect = rectifyIfscCode(rawIfsc);
+    const cleanIfsc = ifscRect.rectified;
     const cleanPhone = (rawPhone || '').toString().replace(/\D/g, '');
 
     // Validation 1: Missing Vendor Name (Only mandatory field)
@@ -285,6 +275,8 @@ function extractRowFields(row) {
       warnings.push('Missing IFSC Code');
     } else if (!IFSC_REGEX.test(cleanIfsc)) {
       warnings.push(`Unusual IFSC Code (${cleanIfsc})`);
+    } else if (ifscRect.wasRectified) {
+      warnings.push(`Auto-rectified IFSC (${ifscRect.original} -> ${cleanIfsc})`);
     }
 
     if (!cleanPhone) {
