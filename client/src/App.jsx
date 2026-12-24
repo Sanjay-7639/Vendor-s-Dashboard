@@ -13,7 +13,6 @@ const BulkVendorImport   = lazy(() => import('./components/Admin/BulkVendorImpor
 const BulkBankUpdate     = lazy(() => import('./components/Admin/BulkBankUpdate'));
 const AdminSupervisors   = lazy(() => import('./components/Admin/AdminSupervisors'));
 const AdminRoutes        = lazy(() => import('./components/Admin/AdminRoutes'));
-const AdminSync          = lazy(() => import('./components/Admin/AdminSync'));
 const AdminSettings      = lazy(() => import('./components/Admin/AdminSettings'));
 const AdminAuditLog      = lazy(() => import('./components/Admin/AdminAuditLog'));
 const AdminReports       = lazy(() => import('./components/Admin/AdminReports'));
@@ -97,7 +96,7 @@ function App() {
             <Route path="/admin/bank-bulk-update"    element={<RoleRoute roles={['ADMIN']}><BulkBankUpdate /></RoleRoute>} />
             <Route path="/admin/supervisors"         element={<RoleRoute roles={['ADMIN']}><AdminSupervisors /></RoleRoute>} />
             <Route path="/admin/routes"              element={<RoleRoute roles={['ADMIN']}><AdminRoutes /></RoleRoute>} />
-            <Route path="/admin/sync"                element={<RoleRoute roles={['ADMIN', 'SUPERVISOR']}><AdminSync /></RoleRoute>} />
+            <Route path="/admin/sync"                element={<RoleRoute roles={['ADMIN', 'SUPERVISOR']}><Navigate replace to="/admin/collection-entry" /></RoleRoute>} />
             <Route path="/admin/settings"            element={<RoleRoute roles={['ADMIN']}><AdminSettings /></RoleRoute>} />
             <Route path="/admin/audit"               element={<RoleRoute roles={['ADMIN']}><AdminAuditLog /></RoleRoute>} />
             <Route path="/admin/reports"             element={<RoleRoute roles={['ADMIN', 'SUPERVISOR']}><AdminReports /></RoleRoute>} />

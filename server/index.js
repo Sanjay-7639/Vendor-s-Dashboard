@@ -101,16 +101,12 @@ app.use((err, req, res, next) => {
   });
 });
 
-// ── Start Automatic Everest DPU Background Scheduler ──────────────────────
-const { startScheduler } = require('./services/mcuScheduler');
-
 // ── Start ─────────────────────────────────────────────────────────────────
 const PORT = process.env.PORT || 5000;
 app.listen(PORT, () => {
   console.log(`\n🥛 Vendor's Dairy API running on port ${PORT}`);
   console.log(`   Environment : ${process.env.NODE_ENV || 'development'}`);
   console.log(`   Health      : http://localhost:${PORT}/\n`);
-  startScheduler();
 });
 
 module.exports = { app, prisma };

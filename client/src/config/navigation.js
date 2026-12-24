@@ -1,5 +1,5 @@
 import {
-  LayoutDashboard, Users, UserCheck, Navigation, Radio, BarChart3,
+  LayoutDashboard, Users, UserCheck, Navigation, BarChart3,
   ClipboardList, Settings, Milk, Package, Building2, Wallet, PlusCircle
 } from 'lucide-react';
 
@@ -19,7 +19,6 @@ export const navItemsByRole = {
       category: 'Dairy Operations',
       items: [
         { label: 'Milk Collection', path: '/admin/collection-entry', icon: PlusCircle },
-        { label: 'MCU Synchronization', path: '/admin/sync', matchPaths: ['/admin/sync', '/mcu-import'], icon: Radio },
         { label: 'Collection History', path: '/supervisor/collection', icon: Milk },
       ],
     },
@@ -56,7 +55,6 @@ export const navItemsByRole = {
     {
       category: 'Operations',
       items: [
-        { label: 'MCU Synchronization', path: '/admin/sync', matchPaths: ['/admin/sync', '/mcu-import'], icon: Radio },
         { label: 'Collection History', path: '/supervisor/collection', icon: ClipboardList },
       ],
     },
@@ -90,8 +88,7 @@ export const navItemsByRole = {
 export const ROUTE_META = {
   '/admin':                     { title: 'Admin Overview',          breadcrumb: 'Overview' },
   '/admin/collection-entry':    { title: 'Milk Collection Entry',   breadcrumb: 'Dairy Operations / Milk Collection' },
-  '/admin/sync':                { title: 'MCU Synchronization Center', breadcrumb: 'Dairy Operations / MCU Sync' },
-  '/mcu-import':                { title: 'MCU Synchronization Center', breadcrumb: 'Dairy Operations / File Import' },
+  '/mcu-import': { title: 'File import', breadcrumb: 'Operations / File import' },
   '/supervisor/collection':     { title: 'Collection History',      breadcrumb: 'Operations / Collection History' },
   '/admin/vendors':             { title: 'Vendor Management',       breadcrumb: 'Management / Vendors' },
   '/admin/vendors/bulk-import': { title: 'Bulk Vendor Import',      breadcrumb: 'Management / Vendors / Bulk Import' },

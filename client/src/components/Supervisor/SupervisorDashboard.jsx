@@ -1,3 +1,4 @@
+import DeviceInputs from './DeviceInputs';
 import { useState, useEffect, useRef } from 'react';
 import { useLocation } from 'react-router-dom';
 import './CollectionDesk.css';
@@ -113,7 +114,7 @@ export default function SupervisorDashboard() {
   }, [active, open]);
 
   function choose(vendor) {
-    setForm(prev => ({ ...prev, vendorId: vendor.id }));
+    setForm(prev => prev.vendorId && prev.vendorId !== vendor.id ? { ...prev, vendorId: vendor.id, quantity: '', fat: '', snf: '' } : { ...prev, vendorId: vendor.id });
     setVendorSearch(vendorLabel(vendor));
     setIsDropdownOpen(false);
     setActive(-1);
@@ -122,7 +123,7 @@ export default function SupervisorDashboard() {
   }
 
   function findVendor(value) {
-    setForm(prev => ({ ...prev, vendorId: '' }));
+    setForm(prev => prev.vendorId ? { ...prev, vendorId: '', quantity: '', fat: '', snf: '' } : prev);
     setVendorSearch(value);
     setActive(-1);
     setIsDropdownOpen(true);
@@ -187,7 +188,7 @@ export default function SupervisorDashboard() {
               <div role="group" aria-label="Shift" className="entry-shifts">
                 {['MORNING','EVENING'].map(shift => (
                   <button type="button" key={shift} aria-pressed={form.shift === shift}
-                    onClick={() => setForm(prev => ({ ...prev, shift }))}>
+                    onClick={() => setForm(prev => prev.shift === shift ? prev : { ...prev, shift, quantity:'', fat:'', snf:'' })}>
                     {shift === 'MORNING' ? <><Sun size={17}/>Morning</> : <><Moon size={17}/>Evening</>}
                   </button>
                 ))}
@@ -225,12 +226,14 @@ export default function SupervisorDashboard() {
                 </div>)}
               </div>}
             </div>
+            <DeviceInputs scope={selected ? JSON.stringify([selected.id, form.shift]) : null}
+              apply={values => setForm(prev => ({ ...prev, ...values }))}/>
             <div className="entry-values">
               {measurements.map(([key,name,unit,placeholder]) =>
                 <label key={key}>{name}{key === 'snf' && <small> optional</small>}
                   <span className="entry-field">
                     <input ref={key === 'quantity' ? quantity : null} type="number" inputMode="decimal"
-                      required={key !== 'snf'} min="0.1" step="0.1" placeholder={placeholder}
+                      required={key !== 'snf'} min="0.001" step="0.001" placeholder={placeholder}
                       value={form[key]} onChange={e => setForm({ ...form, [key]: e.target.value })}/>
                     {unit}
                   </span>

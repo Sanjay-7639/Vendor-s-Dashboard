@@ -3,8 +3,8 @@ import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { motion } from 'framer-motion';
 import {
-  Milk, Users, Navigation, Wallet, Radio, Calendar, Sunrise,
-  Plus, ArrowUpRight, TrendingUp, CheckCircle2, AlertCircle
+  Milk, Users, Navigation, Wallet, FileUp, Calendar, Sunrise,
+  Plus, ArrowUpRight, TrendingUp, MapPin
 } from 'lucide-react';
 import DashboardLayout from '../Layout/DashboardLayout';
 import useApi from '../../hooks/useApi';
@@ -52,7 +52,6 @@ export default function AdminDashboard() {
   const today = summary?.today || {};
   const totals = summary?.totals || {};
   const settlement = summary?.settlementPeriod || {};
-  const lastMcu = summary?.lastMcuSync;
   const dailyTrend = summary?.dailyTrend || [];
   const routeSummary = summary?.routeSummary || [];
   const recentRecords = summary?.recentRecords || [];
@@ -81,14 +80,14 @@ export default function AdminDashboard() {
 
         <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
           <Link
-            to="/admin/sync"
+            to="/mcu-import"
             style={{
               textDecoration: 'none', padding: '9px 15px', borderRadius: 10,
               background: '#f0fdf4', color: '#15803d', border: '1px solid #bbf7d0',
               fontSize: '0.82rem', fontWeight: 700, display: 'inline-flex', alignItems: 'center', gap: 6,
             }}
           >
-            <Radio size={15} /> Sync MCU
+            <FileUp size={15} /> Import file
           </Link>
           <button
             onClick={() => setShowAdd(!showAdd)}
@@ -158,7 +157,7 @@ export default function AdminDashboard() {
           iconComponent={Users}
           label="Active vendors"
           value={loading ? '—' : totals.activeVendors ?? 0}
-          sub={`${totals.vendors ?? 0} total • ${totals.routes ?? 0} routes • ${totals.supervisors ?? 0} supervisors`}
+          sub={`${totals.vendors ?? 0} registered vendors`}
           color="#3B82F6"
           delay={0.1}
         />
@@ -199,11 +198,11 @@ export default function AdminDashboard() {
           delay={0.2}
         />
         <StatCard
-          iconComponent={lastMcu?.lastSuccessfulSync ? CheckCircle2 : AlertCircle}
-          label="Last MCU sync"
-          value={loading ? '—' : (lastMcu?.lastSuccessfulSync ? new Date(lastMcu.lastSuccessfulSync).toLocaleDateString('en-IN', { day: '2-digit', month: 'short' }) : 'Not Synced')}
-          sub={lastMcu ? `${lastMcu.name} (${lastMcu.ipAddress}) • ${lastMcu.autoSyncEnabled ? 'Auto' : 'Manual'}` : 'No DPU device configured'}
-          color={lastMcu?.lastSuccessfulSync ? '#08785d' : '#64748b'}
+          iconComponent={MapPin}
+          label="Routes"
+          value={loading ? '—' : totals.routes ?? 0}
+          sub={`${totals.supervisors ?? 0} supervisors`}
+          color="#08785d"
           delay={0.22}
         />
       </div>

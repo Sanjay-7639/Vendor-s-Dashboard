@@ -56,3 +56,16 @@
   .collection-desk .entry-save { margin-top:18px }
   .entry-values small { font-size:11px }
 }
+.machine-panel { margin-top:14px; color:#46615b; font-size:13px; line-height:1.55 }
+.machine-panel summary { display:flex; align-items:center; gap:7px; cursor:pointer; color:#08674e; font-weight:650; width:fit-content; padding:5px 0 }
+.machine-panel summary::after { content:'+' }
+.machine-panel[open] summary::after { content:'−' }
+.machine-panel p { margin:5px 0 10px }
+.machine-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(220px,100%),1fr)); gap:10px }
+.machine { background:#f3f8f6; padding:12px; border-radius:10px; min-width:0 }
+.machine-controls { display:flex; align-items:center; gap:8px; flex-wrap:wrap; margin:7px 0 }
+.machine-controls select { padding:8px; border:1px solid #cdded7; color:#173e32; border-radius:8px; background:white }
+.machine button { min-height:36px; border:1px solid #cdded7; padding:6px 10px; background:white }
+.machine button:enabled:hover { background:#e2f3ec }
+.machine button:disabled { cursor:default; opacity:.5 }
+.machine > button { margin-top:6px; width:100% }
