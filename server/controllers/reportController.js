@@ -1,7 +1,6 @@
 const prisma = require('../utils/prisma');
 
-// ── Helper: build date range ──────────────────────────────────────────────
-const dateRange = (start, end) => ({ gte: new Date(start), lte: new Date(end) });
+const { dateRange, cycleEnd } = require('../utils/statementDates');
 
 // ── Helper: enforce vendor OR supervisor route scope ───────────────────────
 const getScopedWhere = async (req, extra = {}) => {
@@ -109,9 +108,9 @@ const get10DayReport = async (req, res) => {
   const { startDate } = req.query;
   if (!startDate) return res.status(400).json({ message: 'startDate is required' });
   try {
-    const start = new Date(startDate);
-    const end   = new Date(startDate); end.setDate(end.getDate() + 10);
-    const where = await getScopedWhere(req, { date: { gte: start, lt: end } });
+    const endDate = cycleEnd(startDate);
+    if (!endDate) return res.status(400).json({ message: 'Invalid start date' });
+    const where = await getScopedWhere(req, { date: dateRange(startDate, endDate) });
     const records = await prisma.dailyRecord.findMany({
       where,
       include: { vendor: { select: { name: true, userId: true, route: { select: { name: true } } } } },
@@ -119,7 +118,7 @@ const get10DayReport = async (req, res) => {
     });
     const totalQty  = records.reduce((a, r) => a + r.quantity,   0);
     const totalEarn = records.reduce((a, r) => a + r.totalPrice, 0);
-    res.json({ startDate, endDate: end.toISOString().split('T')[0], records, totalQty, totalEarn });
+    res.json({ startDate, endDate, records, totalQty, totalEarn });
   } catch (error) {
     res.status(500).json({ message: 'Error generating 10-day report', error: error.message });
   }
@@ -159,7 +158,10 @@ const getVendorReport = async (req, res) => {
       return res.status(403).json({ message: 'Forbidden: Vendor is not on your assigned route.' });
     }
     const where = { vendorId: id };
-    if (startDate && endDate) where.date = dateRange(startDate, endDate);
+    if (startDate || endDate) {
+      where.date = dateRange(startDate, endDate);
+      if (!where.date) return res.status(400).json({ message: 'Choose valid dates in order.' });
+    }
     const records = await prisma.dailyRecord.findMany({
       where,
       orderBy: { date: 'desc' },
@@ -177,7 +179,10 @@ const getPaymentReport = async (req, res) => {
   const { startDate, endDate } = req.query;
   try {
     const where = await getScopedWhere(req);
-    if (startDate && endDate) where.date = dateRange(startDate, endDate);
+    if (startDate || endDate) {
+      where.date = dateRange(startDate, endDate);
+      if (!where.date) return res.status(400).json({ message: 'Choose valid dates in order.' });
+    }
     const records = await prisma.dailyRecord.findMany({
       where,
       include: { vendor: { select: { name: true, userId: true, route: { select: { name: true } } } } },
@@ -202,7 +207,10 @@ const getCollectionReport = async (req, res) => {
   const { startDate, endDate } = req.query;
   try {
     const where = await getScopedWhere(req);
-    if (startDate && endDate) where.date = dateRange(startDate, endDate);
+    if (startDate || endDate) {
+      where.date = dateRange(startDate, endDate);
+      if (!where.date) return res.status(400).json({ message: 'Choose valid dates in order.' });
+    }
     const records = await prisma.dailyRecord.findMany({
       where,
       include: { vendor: { select: { name: true, userId: true, routeId: true, route: { select: { name: true } } } } },
@@ -290,7 +298,10 @@ const getLedgerReport = async (req, res) => {
       return res.status(403).json({ message: 'Forbidden: Vendor is not on your assigned route.' });
     }
     const where = { vendorId: id };
-    if (startDate && endDate) where.date = dateRange(startDate, endDate);
+    if (startDate || endDate) {
+      where.date = dateRange(startDate, endDate);
+      if (!where.date) return res.status(400).json({ message: 'Choose valid dates in order.' });
+    }
     const records = await prisma.dailyRecord.findMany({ where, orderBy: { date: 'asc' } });
     let runningTotal = 0;
     const ledger = records.map(r => {

@@ -1,6 +1,8 @@
 import { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Wallet, Package, Building2, Calendar, Milk, ArrowUpRight, Printer } from 'lucide-react';
+import StatementDownloads from './StatementDownloads';
+import { istDay, periods } from './statement';
 import api from '../../services/api';
 import { useAuth } from '../../context/AuthContext';
 import PrintableVendorStatement from './PrintableVendorStatement';
@@ -35,16 +37,15 @@ export default function VendorPayments() {
   const feedTotal = cattleFeeds.reduce((a, f) => a + (f.totalPrice || 0), 0);
   const netPayable = grossEarnings - feedTotal;
 
-  // Current 10-day cycle summary
-  const now = new Date();
-  const dom = now.getDate();
-  const cycleStartDay = dom <= 10 ? 1 : dom <= 20 ? 11 : 21;
-  const cycleEndDay = dom <= 10 ? 10 : dom <= 20 ? 20 : new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate();
-  const cycleStart = new Date(now.getFullYear(), now.getMonth(), cycleStartDay);
-  const cycleEnd = new Date(now.getFullYear(), now.getMonth(), cycleEndDay, 23, 59, 59);
-  const cycleRecords = records.filter((r) => {
-    const d = new Date(r.date);
-    return d >= cycleStart && d <= cycleEnd;
+  const [today, setToday] = useState(() => istDay(Date.now()));
+  useEffect(() => {
+    const timer = setInterval(() => setToday(istDay(Date.now())), 60000);
+    return () => clearInterval(timer);
+  }, []);
+  const { startDate, endDate } = periods(today.slice(0, 7)).find(p => p.startDate <= today && today <= p.endDate);
+  const cycleRecords = records.filter(r => {
+    const day = istDay(r.date);
+    return day >= startDate && day <= endDate;
   });
   const cycleEarnings = cycleRecords.reduce((a, r) => a + (r.totalPrice || 0), 0);
 
@@ -55,6 +56,7 @@ export default function VendorPayments() {
   return (
     <>
       <div className="screen-only" style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
+        <StatementDownloads today={today} />
         {/* Summary Cards */}
         <div className="stat-grid" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))', gap: 16 }}>
           <div style={{ background: 'white', borderRadius: 16, padding: 20, border: '1px solid #e2e8f0' }}>
@@ -83,11 +85,11 @@ export default function VendorPayments() {
 
           <div style={{ background: 'white', borderRadius: 16, padding: 20, border: '1px solid #e2e8f0' }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: 8, color: '#3b82f6', fontSize: '0.74rem', fontWeight: 700, textTransform: 'uppercase' }}>
-              <Calendar size={15} /> Current 10-Day Cycle
+              <Calendar size={15} /> Current payment period
             </div>
             <div style={{ fontSize: '1.6rem', fontWeight: 800, color: '#0f172a', marginTop: 8 }}>{fmtINR(cycleEarnings)}</div>
             <div style={{ fontSize: '0.78rem', color: '#64748b', marginTop: 4 }}>
-              {cycleStart.toLocaleDateString('en-IN', { day: '2-digit', month: 'short' })} – {cycleEnd.toLocaleDateString('en-IN', { day: '2-digit', month: 'short' })} ({cycleRecords.length} entries)
+              {startDate.split('-').reverse().join('/')} – {endDate.split('-').reverse().join('/')} ({cycleRecords.length} entries)
             </div>
           </div>
         </div>
@@ -119,7 +121,7 @@ export default function VendorPayments() {
               className="btn-primary"
               style={{ padding: '9px 16px', fontSize: '0.82rem' }}
             >
-              <Printer size={15} /> Print Statement
+              <Printer size={15} /> Print all records
             </button>
           </div>
         </div>

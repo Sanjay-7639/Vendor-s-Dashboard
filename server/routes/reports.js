@@ -11,6 +11,7 @@ const { vendorScope } = require('../middleware/vendorScope');
 const all3   = ['ADMIN', 'SUPERVISOR', 'VENDOR'];
 const admin2 = ['ADMIN', 'SUPERVISOR'];
 
+router.get('/my-statement', auth, authorize(['VENDOR']), vendorScope, require('../controllers/vendorStatement'));
 router.get('/shift',          auth, authorize(all3),   vendorScope, getShiftReport);
 router.get('/daily',          auth, authorize(all3),   vendorScope, getDailyReport);
 router.get('/weekly',         auth, authorize(all3),   vendorScope, getWeeklyReport);
