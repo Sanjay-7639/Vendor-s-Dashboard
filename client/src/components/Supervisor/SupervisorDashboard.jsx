@@ -1,21 +1,20 @@
 import { useState, useEffect, useRef } from 'react';
 import { useLocation } from 'react-router-dom';
-import { motion } from 'framer-motion';
+import './CollectionDesk.css';
 import DashboardLayout from '../Layout/DashboardLayout';
 import { useAuth } from '../../context/AuthContext';
 import api from '../../services/api';
 import PendriveImportModal from '../Common/PendriveImportModal';
 import MemberRecordsModal from './MemberRecordsModal';
-import {
-  Milk, Droplets, Sun, Moon, Plus, UserPlus, CheckCircle2,
-  AlertCircle, MapPin, Users, Scale, ShieldCheck, HardDrive, Search, X, ChevronDown, FileText
-} from 'lucide-react';
+import { Milk, Sun, Moon, UserPlus, HardDrive, Search, X, FileText, Check, ChevronDown } from 'lucide-react';
 
-const fadeUp = (delay = 0) => ({
-  initial: { opacity: 0, y: 20 },
-  animate: { opacity: 1, y: 0 },
-  transition: { type: 'spring', stiffness: 300, damping: 28, delay },
-});
+const code = v => v.memberId || v.userId;
+const vendorLabel = v => v.name + ' · ' + code(v);
+const measurements = [
+  ['quantity', 'Quantity', 'L', '0.0'],
+  ['fat', 'FAT', '%', '0.0'],
+  ['snf', 'SNF', '%', '8.5'],
+];
 
 export default function SupervisorDashboard() {
   const { pathname } = useLocation();
@@ -25,6 +24,10 @@ export default function SupervisorDashboard() {
   const [vendorSearch, setVendorSearch] = useState('');
   const [isDropdownOpen, setIsDropdownOpen] = useState(false);
   const [selectedMember, setSelectedMember] = useState(null);
+  const [active, setActive] = useState(-1);
+  const [loadFailed, setLoadFailed] = useState(false);
+  const search = useRef(null);
+  const quantity = useRef(null);
   const dropdownRef = useRef(null);
 
   const [message, setMessage] = useState({ text: '', ok: true });
@@ -40,6 +43,7 @@ export default function SupervisorDashboard() {
 
   const loadVendors = async () => {
     setFetchingVendors(true);
+    setLoadFailed(false);
     try {
       const [vendRes, routeRes] = await Promise.all([
         api.get('/vendors'),
@@ -57,7 +61,7 @@ export default function SupervisorDashboard() {
       }
     } catch (err) {
       console.error('Failed to load vendors:', err);
-      setVendors([]);
+      setLoadFailed(true);
     } finally {
       setFetchingVendors(false);
     }
@@ -96,579 +100,167 @@ export default function SupervisorDashboard() {
     }
   };
 
-  const handleSubmit = async (e) => {
+  const selected = vendors.find(v => v.id === form.vendorId);
+  const query = vendorSearch.trim().toLowerCase();
+  const matches = !query || selected ? vendors : vendors.filter(v =>
+    [v.name, v.memberId, v.userId].some(value => String(value ?? '').toLowerCase().includes(query))
+  );
+  const open = isDropdownOpen && !loadFailed && !fetchingVendors;
+  const pending = useRef(false);
+
+  useEffect(() => {
+    if (open && active >= 0) document.getElementById('vendor-option-' + active)?.scrollIntoView({block:'nearest'});
+  }, [active, open]);
+
+  function choose(vendor) {
+    setForm(prev => ({ ...prev, vendorId: vendor.id }));
+    setVendorSearch(vendorLabel(vendor));
+    setIsDropdownOpen(false);
+    setActive(-1);
+    setMessage({ text: '', ok: true });
+    quantity.current?.focus();
+  }
+
+  function findVendor(value) {
+    setForm(prev => ({ ...prev, vendorId: '' }));
+    setVendorSearch(value);
+    setActive(-1);
+    setIsDropdownOpen(true);
+    setMessage({ text: '', ok: true });
+  }
+
+  function searchKeys(e) {
+    if (e.key === 'Escape') setIsDropdownOpen(false);
+    if (e.key === 'Tab') setIsDropdownOpen(false);
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      e.preventDefault();
+      setIsDropdownOpen(true);
+      setActive(i => Math.min(matches.length - 1, Math.max(0, i + (e.key === 'ArrowDown' ? 1 : -1))));
+    }
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      if (open && matches[active]) choose(matches[active]);
+      else if (selected) quantity.current?.focus();
+      else if (matches.length === 1) choose(matches[0]);
+      else setIsDropdownOpen(true);
+    }
+  }
+
+  async function handleSubmit(e) {
     e.preventDefault();
+    if (pending.current || !selected || fetchingVendors || loadFailed) return;
+    pending.current = true;
     setLoading(true);
     setMessage({ text: '', ok: true });
-
-    let selectedVendorId = form.vendorId;
-    if (!selectedVendorId && vendorSearch) {
-      const match = vendors.find(v =>
-        v.name?.toLowerCase().trim() === vendorSearch.toLowerCase().trim() ||
-        (v.memberId && v.memberId.toString().toLowerCase().trim() === vendorSearch.toLowerCase().trim()) ||
-        v.userId?.toLowerCase().trim() === vendorSearch.toLowerCase().trim()
-      );
-      if (match) {
-        selectedVendorId = match.id;
-        setForm(prev => ({ ...prev, vendorId: match.id }));
-      }
-    }
-
-    if (!selectedVendorId) {
-      setMessage({ text: 'Please select a valid vendor by entering their name', ok: false });
-      setLoading(false);
-      return;
-    }
-
     try {
       const res = await api.post('/records', {
-        vendorId: selectedVendorId,
+        vendorId: selected.id,
         quantity: parseFloat(form.quantity),
         fat: parseFloat(form.fat),
         snf: parseFloat(form.snf) || 8.5,
         shift: form.shift,
       });
-
-      setMessage({ text: `Record submitted successfully! Total: ₹${res.data.totalPrice?.toFixed(2)}`, ok: true });
-      setForm({ vendorId: '', quantity: '', fat: '', snf: '', shift: 'MORNING' });
+      const price = res.data?.totalPrice;
+      const amount = price != null && Number.isFinite(Number(price)) ? ' · ₹' + Number(price).toFixed(2) : '';
+      setMessage({ text: 'Saved ' + form.quantity + ' L for ' + vendorLabel(selected) + amount, ok: true });
+      setForm(prev => ({ ...prev, vendorId: '', quantity: '', fat: '', snf: '' }));
       setVendorSearch('');
+      setActive(-1);
       setIsDropdownOpen(false);
     } catch (err) {
-      setMessage({ text: err.response?.data?.message || 'Network error submitting record', ok: false });
+      setMessage({ text: err.response?.data?.message || 'Could not confirm the save. Check collection history before retrying.', ok: false });
     } finally {
+      pending.current = false;
       setLoading(false);
     }
-  };
-
-  const filteredVendors = vendors.filter(v => {
-    if (!vendorSearch || form.vendorId) return true;
-    const q = vendorSearch.toLowerCase().trim();
-    return (
-      v.name?.toLowerCase().includes(q) ||
-      (v.memberId && v.memberId.toString().toLowerCase().includes(q)) ||
-      v.userId?.toLowerCase().includes(q)
-    );
-  });
+  }
 
   return (
-    <DashboardLayout title={user?.role === 'ADMIN' ? 'Milk collection entry' : 'Collection desk'}>
-      <div className="two-col-grid" style={{ display: 'grid', gridTemplateColumns: 'minmax(0,1.2fr) minmax(0,0.8fr)', gap: 24 }}>
-
-        {/* Entry Form Card */}
-        <motion.div
-          {...fadeUp(0)}
-          style={{
-            background: '#ffffff',
-            borderRadius: 20,
-            border: '1px solid #e2e8f0',
-            boxShadow: '0 4px 20px -5px rgba(0,0,0,0.05)',
-            overflow: 'hidden',
-          }}
-        >
-          <div style={{
-            padding: '22px 26px',
-            borderBottom: '1px solid rgba(255,255,255,0.1)',
-            background: 'linear-gradient(135deg, #064e3b, #022c22)',
-            color: 'white',
-            display: 'flex',
-            alignItems: 'center',
-            justify: 'space-between',
-          }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 14 }}>
-              <div style={{
-                width: 44, height: 44, borderRadius: 14,
-                background: 'rgba(16,185,129,0.2)', color: '#34d399',
-                display: 'flex', alignItems: 'center', justifyContent: 'center',
-              }}>
-                <Milk size={24} />
+    <DashboardLayout title="Milk collection">
+      <div className="collection-desk">
+        <form onSubmit={handleSubmit} className="entry-card">
+          <fieldset disabled={loading}>
+            <div className="entry-head">
+              <div><h2>New collection</h2>
+                <time>{new Date().toLocaleDateString('en-IN', {weekday:'long',day:'numeric',month:'long',year:'numeric',timeZone:'Asia/Kolkata'})}</time>
               </div>
-              <div>
-                <h3 style={{ margin: 0, fontSize: '1.1rem', fontWeight: 700, color: '#ffffff' }}>
-                  Daily Collection Entry
-                </h3>
-                <p style={{ margin: '3px 0 0', fontSize: '0.78rem', color: '#a7f3d0' }}>
-                  Record milk volume, fat %, SNF and shift rate calculations
-                </p>
+              <div role="group" aria-label="Shift" className="entry-shifts">
+                {['MORNING','EVENING'].map(shift => (
+                  <button type="button" key={shift} aria-pressed={form.shift === shift}
+                    onClick={() => setForm(prev => ({ ...prev, shift }))}>
+                    {shift === 'MORNING' ? <><Sun size={17}/>Morning</> : <><Moon size={17}/>Evening</>}
+                  </button>
+                ))}
               </div>
             </div>
-
-            <motion.button
-              whileHover={{ scale: 1.03 }}
-              whileTap={{ scale: 0.97 }}
-              onClick={() => setShowPendriveModal(true)}
-              style={{
-                padding: '9px 16px',
-                background: 'linear-gradient(135deg, #0284c7, #0369a1)',
-                color: 'white',
-                border: 'none',
-                borderRadius: 12,
-                fontWeight: 800,
-                fontSize: '0.8rem',
-                cursor: 'pointer',
-                display: 'flex',
-                alignItems: 'center',
-                gap: 6,
-                boxShadow: '0 4px 12px rgba(0,0,0,0.2)',
-              }}
-            >
-              <HardDrive size={16} /> USB Pendrive Import
-            </motion.button>
-          </div>
-
-          <div style={{ padding: 26 }}>
-            {message.text && (
-              <motion.div
-                initial={{ opacity: 0, y: -8 }}
-                animate={{ opacity: 1, y: 0 }}
-                style={{
-                  marginBottom: 18, padding: '12px 16px', borderRadius: 12,
-                  background: message.ok ? '#ecfdf5' : '#fef2f2',
-                  color: message.ok ? '#047857' : '#b91c1c',
-                  fontSize: '0.875rem', fontWeight: 600,
-                  border: `1px solid ${message.ok ? '#a7f3d0' : '#fecaca'}`,
-                  display: 'flex', alignItems: 'center', gap: 10,
-                }}
-              >
-                {message.ok ? <CheckCircle2 size={18} /> : <AlertCircle size={18} />}
-                <span>{message.text}</span>
-              </motion.div>
-            )}
-
-            <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
-              <div>
-                <label style={{ display: 'block', fontSize: '0.72rem', fontWeight: 700, color: '#059669', textTransform: 'uppercase', letterSpacing: '0.5px', marginBottom: 8 }}>
-                  Select Vendor (Enter Name or Member ID)
-                </label>
-                <div ref={dropdownRef} style={{ position: 'relative' }}>
-                  <div className="form-input-wrapper">
-                    <input
-                      type="text"
-                      required
-                      placeholder="Type vendor name..."
-                      value={vendorSearch}
-                      onFocus={() => setIsDropdownOpen(true)}
-                      onChange={(e) => {
-                        const val = e.target.value;
-                        setVendorSearch(val);
-                        setIsDropdownOpen(true);
-                        const selected = vendors.find(v => v.id === form.vendorId);
-                        if (selected && selected.name !== val) {
-                          setForm(prev => ({ ...prev, vendorId: '' }));
-                        }
-                      }}
-                      className="form-input form-input-with-icon"
-                      style={{ paddingRight: vendorSearch ? 36 : 14, fontWeight: form.vendorId ? 700 : 400 }}
-                    />
-                    <Search className="form-input-icon" size={18} />
-                    {vendorSearch ? (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setVendorSearch('');
-                          setForm(prev => ({ ...prev, vendorId: '' }));
-                          setIsDropdownOpen(true);
-                        }}
-                        style={{
-                          position: 'absolute', right: 12, top: '50%', transform: 'translateY(-50%)',
-                          background: 'none', border: 'none', cursor: 'pointer', color: '#94a3b8',
-                          display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 2
-                        }}
-                      >
-                        <X size={16} />
-                      </button>
-                    ) : (
-                      <ChevronDown
-                        size={16}
-                        onClick={() => setIsDropdownOpen(!isDropdownOpen)}
-                        style={{
-                          position: 'absolute', right: 12, top: '50%', transform: 'translateY(-50%)',
-                          cursor: 'pointer', color: '#94a3b8'
-                        }}
-                      />
-                    )}
-                  </div>
-
-                  {/* Dropdown Options List showing Member ID and Name */}
-                  {isDropdownOpen && (
-                    <div
-                      style={{
-                        position: 'absolute', top: '100%', left: 0, right: 0, marginTop: 6,
-                        maxHeight: 240, overflowY: 'auto', background: '#ffffff',
-                        borderRadius: 12, border: '1.5px solid #10b981',
-                        boxShadow: '0 12px 30px -5px rgba(0,0,0,0.15)', zIndex: 100,
-                      }}
-                    >
-                      {filteredVendors.length === 0 ? (
-                        <div style={{ padding: '14px 16px', color: '#94a3b8', fontSize: '0.85rem', textAlign: 'center' }}>
-                          No vendor matching "{vendorSearch}"
-                        </div>
-                      ) : (
-                        filteredVendors.map(v => {
-                          const isSelected = form.vendorId === v.id;
-                          const memberIdStr = v.memberId || v.userId;
-                          return (
-                            <div
-                              key={v.id}
-                              onClick={() => {
-                                setForm(prev => ({ ...prev, vendorId: v.id }));
-                                setVendorSearch(`${v.name} (Member ID: ${memberIdStr})`);
-                                setIsDropdownOpen(false);
-                              }}
-                              style={{
-                                padding: '10px 14px',
-                                cursor: 'pointer',
-                                display: 'flex',
-                                alignItems: 'center',
-                                justifyContent: 'space-between',
-                                background: isSelected ? '#ecfdf5' : '#ffffff',
-                                borderBottom: '1px solid #f1f5f9',
-                                transition: 'background 0.15s ease',
-                              }}
-                              onMouseEnter={(e) => { if (!isSelected) e.currentTarget.style.background = '#f8fafc'; }}
-                              onMouseLeave={(e) => { if (!isSelected) e.currentTarget.style.background = '#ffffff'; }}
-                            >
-                              <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                                <div style={{
-                                  width: 32, height: 32, borderRadius: '50%',
-                                  background: isSelected ? '#059669' : 'linear-gradient(135deg, #10b981, #059669)',
-                                  color: 'white', fontWeight: 800, fontSize: '0.8rem',
-                                  display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0
-                                }}>
-                                  {v.name?.charAt(0)?.toUpperCase()}
-                                </div>
-                                <div>
-                                  <div style={{ fontWeight: 700, fontSize: '0.875rem', color: '#0f172a' }}>
-                                    {v.name}
-                                  </div>
-                                  <div style={{ fontSize: '0.75rem', color: '#059669', fontWeight: 600 }}>
-                                    Member ID: <span style={{ background: '#dcfce7', padding: '1px 6px', borderRadius: 4, color: '#166534', fontWeight: 700 }}>{memberIdStr}</span>
-                                  </div>
-                                </div>
-                              </div>
-                              {v.route?.name && (
-                                <span style={{ fontSize: '0.72rem', background: '#f1f5f9', color: '#475569', padding: '2px 8px', borderRadius: 6, fontWeight: 600 }}>
-                                  {v.route.name}
-                                </span>
-                              )}
-                            </div>
-                          );
-                        })
-                      )}
-                    </div>
-                  )}
-                </div>
-              </div>
-
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 14 }}>
-                <div>
-                  <label style={{ display: 'block', fontSize: '0.72rem', fontWeight: 700, color: '#059669', textTransform: 'uppercase', letterSpacing: '0.5px', marginBottom: 8 }}>
-                    Quantity (Liters)
-                  </label>
-                  <div className="form-input-wrapper">
-                    <input
-                      required
-                      type="number"
-                      step="0.1"
-                      min="0.1"
-                      placeholder="e.g. 15.5"
-                      value={form.quantity}
-                      onChange={e => setForm({...form, quantity: e.target.value})}
-                      className="form-input form-input-with-icon"
-                    />
-                    <Droplets className="form-input-icon" size={18} />
-                  </div>
-                </div>
-
-                <div>
-                  <label style={{ display: 'block', fontSize: '0.72rem', fontWeight: 700, color: '#059669', textTransform: 'uppercase', letterSpacing: '0.5px', marginBottom: 8 }}>
-                    Fat %
-                  </label>
-                  <div className="form-input-wrapper">
-                    <input
-                      required
-                      type="number"
-                      step="0.1"
-                      min="0.1"
-                      placeholder="e.g. 4.2"
-                      value={form.fat}
-                      onChange={e => setForm({...form, fat: e.target.value})}
-                      className="form-input form-input-with-icon"
-                    />
-                    <Scale className="form-input-icon" size={18} />
-                  </div>
-                </div>
-              </div>
-
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 14 }}>
-                <div>
-                  <label style={{ display: 'block', fontSize: '0.72rem', fontWeight: 700, color: '#059669', textTransform: 'uppercase', letterSpacing: '0.5px', marginBottom: 8 }}>
-                    SNF % (optional)
-                  </label>
-                  <div className="form-input-wrapper">
-                    <input
-                      type="number"
-                      step="0.1"
-                      placeholder="8.5"
-                      value={form.snf}
-                      onChange={e => setForm({...form, snf: e.target.value})}
-                      className="form-input form-input-with-icon"
-                    />
-                    <Scale className="form-input-icon" size={18} />
-                  </div>
-                </div>
-
-                <div>
-                  <label style={{ display: 'block', fontSize: '0.72rem', fontWeight: 700, color: '#059669', textTransform: 'uppercase', letterSpacing: '0.5px', marginBottom: 8 }}>
-                    Shift
-                  </label>
-                  <div className="form-input-wrapper">
-                    <select
-                      value={form.shift}
-                      onChange={e => setForm({...form, shift: e.target.value})}
-                      className="form-input form-input-with-icon"
-                      style={{ cursor: 'pointer', appearance: 'auto' }}
-                    >
-                      <option value="MORNING">Morning Shift</option>
-                      <option value="EVENING">Evening Shift</option>
-                    </select>
-                    {form.shift === 'MORNING' ? <Sun className="form-input-icon" size={18} /> : <Moon className="form-input-icon" size={18} />}
-                  </div>
-                </div>
-              </div>
-
-              <motion.button
-                whileHover={{ scale: 1.01 }}
-                whileTap={{ scale: 0.98 }}
-                type="submit"
-                disabled={loading}
-                className="btn-primary"
-                style={{ marginTop: 8, padding: '14px', fontSize: '0.95rem' }}
-              >
-                {loading ? 'Submitting Record...' : (
-                  <>
-                    <Plus size={18} /> Submit Collection Record
-                  </>
-                )}
-              </motion.button>
-            </form>
-          </div>
-        </motion.div>
-
-        {/* Vendors List Side Card */}
-        <motion.div
-          {...fadeUp(0.1)}
-          style={{
-            background: '#ffffff',
-            borderRadius: 20,
-            border: '1px solid #e2e8f0',
-            boxShadow: '0 4px 20px -5px rgba(0,0,0,0.05)',
-            overflow: 'hidden',
-            display: 'flex',
-            flexDirection: 'column',
-          }}
-        >
-          <div style={{ padding: '20px 24px', borderBottom: '1px solid #f1f5f9', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-            <div>
-              <h3 style={{ margin: 0, fontSize: '1.05rem', fontWeight: 700, color: '#0f172a' }}>
-                Vendor Roster
-              </h3>
-              <p style={{ margin: '3px 0 0', fontSize: '0.78rem', color: '#64748b' }}>
-                {vendors.length} vendors registered
-              </p>
+            {message.text && <div className={message.ok ? 'entry-feedback' : 'entry-feedback problem'} role={message.ok ? 'status' : 'alert'}>{message.text}</div>}
+            <div className="vendor-line">
+              <label htmlFor="vendor-search">Vendor</label>
+              {selected && <button type="button" onClick={() => setSelectedMember(selected)}><FileText size={15}/>View records</button>}
             </div>
-            <span className="badge-pill" style={{ background: assignedRoutes.length > 0 ? '#ecfdf5' : '#fef2f2', color: assignedRoutes.length > 0 ? '#047857' : '#b91c1c', border: `1px solid ${assignedRoutes.length > 0 ? '#a7f3d0' : '#fecaca'}` }}>
-              <MapPin size={12} /> {assignedRoutes.length > 0 ? `Assigned: ${assignedRoutes.map(r => r.name).join(', ')}` : 'No Route Assigned'}
-            </span>
-          </div>
-
-          <div style={{ padding: '16px 20px', flex: 1, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 10 }}>
-            {fetchingVendors ? (
-              <div style={{ padding: '40px 0', textAlign: 'center', color: '#94a3b8', fontSize: '0.85rem' }}>
-                Loading vendors...
-              </div>
-            ) : vendors.length === 0 ? (
-              <div style={{ padding: '40px 0', textAlign: 'center', color: '#94a3b8' }}>
-                <Users size={32} style={{ marginBottom: 8, opacity: 0.5 }} />
-                <div>No vendors found. Create one below!</div>
-              </div>
-            ) : vendors.map((v, i) => {
-              const isSelected = form.vendorId === v.id;
-              const memberIdStr = v.memberId || v.userId;
-              return (
-                <motion.div
-                  key={v.id}
-                  initial={{ opacity: 0, x: 16 }}
-                  animate={{ opacity: 1, x: 0 }}
-                  transition={{ delay: i * 0.03 }}
+            <div ref={dropdownRef} className="entry-lookup">
+              <div className={'entry-field' + (selected ? ' chosen' : '')}>
+                {selected ? <Check size={19}/> : <Search size={19}/>}
+                <input ref={search} id="vendor-search" role="combobox" aria-controls="vendor-options"
+                  aria-expanded={open} aria-autocomplete="list" autoComplete="off"
+                  aria-activedescendant={open && matches[active] ? 'vendor-option-' + active : undefined}
+                  placeholder={fetchingVendors ? 'Loading vendors…' : 'Search by name or member ID'}
+                  value={vendorSearch} onChange={e => findVendor(e.target.value)}
+                  onFocus={e => { e.target.select(); setIsDropdownOpen(true); }}
+                  onClick={() => setIsDropdownOpen(true)} onKeyDown={searchKeys}/>
+                <button type="button" tabIndex={-1} aria-label={vendorSearch ? 'Clear vendor' : 'Browse vendors'}
                   onClick={() => {
-                    setForm(prev => ({ ...prev, vendorId: v.id }));
-                    setVendorSearch(`${v.name} (Member ID: ${memberIdStr})`);
-                    setIsDropdownOpen(false);
-                  }}
-                  style={{
-                    display: 'flex', alignItems: 'center', gap: 12, padding: '12px 14px',
-                    background: isSelected ? '#ecfdf5' : '#f8fafc',
-                    borderRadius: 12,
-                    border: isSelected ? '2px solid #10b981' : '1px solid #e2e8f0',
-                    cursor: 'pointer',
-                    boxShadow: isSelected ? '0 4px 12px rgba(16, 185, 129, 0.15)' : 'none',
-                    transition: 'all 0.15s ease'
-                  }}
-                >
-                  <div style={{
-                    width: 36, height: 36, borderRadius: '50%',
-                    background: 'linear-gradient(135deg, #10b981, #059669)',
-                    display: 'flex', alignItems: 'center', justifyContent: 'center',
-                    color: 'white', fontWeight: 800, fontSize: '0.85rem', flexShrink: 0,
-                  }}>
-                    {v.name?.charAt(0)?.toUpperCase()}
-                  </div>
-                  <div style={{ flex: 1, minWidth: 0 }}>
-                    <div style={{ fontWeight: 700, fontSize: '0.875rem', color: '#0f172a', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                      {v.name}
-                    </div>
-                    <div style={{ fontSize: '0.75rem', color: '#059669', fontWeight: 600 }}>
-                      Member ID: <span style={{ fontWeight: 700, color: '#047857' }}>{memberIdStr}</span>
-                    </div>
-                  </div>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                    <motion.button
-                      whileHover={{ scale: 1.05 }}
-                      whileTap={{ scale: 0.95 }}
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        setSelectedMember(v);
-                      }}
-                      title="View individual member records & statement"
-                      style={{
-                        padding: '5px 9px',
-                        background: '#ecfdf5',
-                        color: '#047857',
-                        border: '1px solid #a7f3d0',
-                        borderRadius: 8,
-                        fontSize: '0.7rem',
-                        fontWeight: 700,
-                        cursor: 'pointer',
-                        display: 'flex',
-                        alignItems: 'center',
-                        gap: 4
-                      }}
-                    >
-                      <FileText size={12} /> Records
-                    </motion.button>
-                    <span className="badge-pill" style={{ background: isSelected ? '#10b981' : '#d1fae5', color: isSelected ? '#ffffff' : '#065f46', fontSize: '0.68rem', fontWeight: 700 }}>
-                      {isSelected ? 'Selected' : 'Active'}
-                    </span>
-                  </div>
-                </motion.div>
-              );
-            })}
-          </div>
-        </motion.div>
-
-      </div>
-
-      {/* Quick Add Vendor Panel */}
-      <motion.div {...fadeUp(0.2)} style={{ marginTop: 24 }}>
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 14 }}>
-          <div style={{ fontSize: '1rem', fontWeight: 700, color: '#0f172a', display: 'flex', alignItems: 'center', gap: 8 }}>
-            <UserPlus size={18} color="#059669" /> Create New Vendor Profile
-          </div>
-          <motion.button
-            whileHover={{ scale: 1.02 }}
-            whileTap={{ scale: 0.98 }}
-            onClick={() => setShowCreateVendor(!showCreateVendor)}
-            style={{
-              background: showCreateVendor ? '#fee2e2' : 'linear-gradient(135deg, #10b981, #059669)',
-              color: showCreateVendor ? '#b91c1c' : 'white',
-              border: 'none', borderRadius: 10, padding: '8px 18px',
-              fontSize: '0.85rem', fontWeight: 700, cursor: 'pointer',
-              display: 'flex', alignItems: 'center', gap: 6,
-            }}
-          >
-            {showCreateVendor ? 'Cancel' : <><Plus size={16} /> Add Vendor</>}
-          </motion.button>
+                    if (vendorSearch) findVendor('');
+                    else setIsDropdownOpen(!open);
+                    search.current?.focus();
+                  }}>{vendorSearch ? <X size={18}/> : <ChevronDown size={18}/>}</button>
+              </div>
+              {loadFailed && <div role="alert">Could not load vendors. <button type="button" onClick={loadVendors}>Retry</button></div>}
+              {open && <div id="vendor-options" role="listbox" aria-label="Vendors">
+                {matches.length === 0 && <p>No matching vendors</p>}
+                {matches.map((v,i) => <div key={v.id} id={'vendor-option-' + i} role="option"
+                  aria-selected={selected?.id === v.id} className={i === active ? 'highlight' : ''}
+                  onMouseDown={e => e.preventDefault()} onClick={() => choose(v)}>
+                  <span>{v.name}<small>{v.route?.name}</small></span><b>{code(v)}</b>
+                </div>)}
+              </div>}
+            </div>
+            <div className="entry-values">
+              {measurements.map(([key,name,unit,placeholder]) =>
+                <label key={key}>{name}{key === 'snf' && <small> optional</small>}
+                  <span className="entry-field">
+                    <input ref={key === 'quantity' ? quantity : null} type="number" inputMode="decimal"
+                      required={key !== 'snf'} min="0.1" step="0.1" placeholder={placeholder}
+                      value={form[key]} onChange={e => setForm({ ...form, [key]: e.target.value })}/>
+                    {unit}
+                  </span>
+                </label>)}
+            </div>
+            <div className="entry-note">Leave SNF blank to use 8.5%.</div>
+            <button type="submit" className="entry-save" disabled={!selected || loading || fetchingVendors || loadFailed}>
+              <Milk size={19}/>{loading ? 'Saving…' : 'Save collection'}
+            </button>
+          </fieldset>
+        </form>
+        <div className="entry-tools">
+          <button type="button" onClick={() => setShowCreateVendor(!showCreateVendor)} aria-expanded={showCreateVendor}>
+            <UserPlus size={17}/>{showCreateVendor ? 'Cancel' : 'Add vendor'}
+          </button>
+          <button type="button" onClick={() => setShowPendriveModal(true)}><HardDrive size={17}/>Import from USB</button>
         </div>
-
-        {vendorMsg.text && (
-          <motion.div
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            style={{
-              padding: '10px 16px', borderRadius: 10, marginBottom: 14,
-              fontWeight: 600, fontSize: '0.875rem',
-              background: vendorMsg.ok ? '#ecfdf5' : '#fef2f2',
-              color: vendorMsg.ok ? '#047857' : '#b91c1c',
-              border: `1px solid ${vendorMsg.ok ? '#a7f3d0' : '#fecaca'}`,
-            }}
-          >
-            {vendorMsg.text}
-          </motion.div>
-        )}
-
-        {showCreateVendor && (
-          <motion.form
-            initial={{ opacity: 0, height: 0 }}
-            animate={{ opacity: 1, height: 'auto' }}
-            onSubmit={handleCreateVendor}
-            style={{
-              background: '#ffffff', borderRadius: 16, border: '1px solid #e2e8f0',
-              padding: 22, display: 'grid', gridTemplateColumns: '1fr 1fr 1fr auto',
-              gap: 14, alignItems: 'flex-end', boxShadow: '0 4px 16px rgba(0,0,0,0.04)',
-            }}
-          >
-            <div>
-              <label style={{ display: 'block', fontSize: '0.7rem', fontWeight: 700, color: '#059669', textTransform: 'uppercase', marginBottom: 6 }}>
-                User ID
-              </label>
-              <input
-                required
-                type="text"
-                placeholder="e.g. vnd003"
-                value={vendorForm.userId}
-                onChange={e => setVendorForm({ ...vendorForm, userId: e.target.value })}
-                className="form-input"
-              />
-            </div>
-            <div>
-              <label style={{ display: 'block', fontSize: '0.7rem', fontWeight: 700, color: '#059669', textTransform: 'uppercase', marginBottom: 6 }}>
-                Full Name
-              </label>
-              <input
-                required
-                type="text"
-                placeholder="Jane Doe"
-                value={vendorForm.name}
-                onChange={e => setVendorForm({ ...vendorForm, name: e.target.value })}
-                className="form-input"
-              />
-            </div>
-            <div>
-              <label style={{ display: 'block', fontSize: '0.7rem', fontWeight: 700, color: '#059669', textTransform: 'uppercase', marginBottom: 6 }}>
-                Password
-              </label>
-              <input
-                required
-                type="password"
-                placeholder="Min 6 characters"
-                value={vendorForm.password}
-                onChange={e => setVendorForm({ ...vendorForm, password: e.target.value })}
-                className="form-input"
-              />
-            </div>
-            <motion.button
-              type="submit"
-              whileTap={{ scale: 0.97 }}
-              disabled={vendorLoading}
-              className="btn-primary"
-              style={{ height: '44px' }}
-            >
-              {vendorLoading ? 'Creating...' : 'Create Vendor'}
-            </motion.button>
-          </motion.form>
-        )}
-      </motion.div>
-
+        {vendorMsg.text && <p role="status">{vendorMsg.text}</p>}
+        {showCreateVendor && <form className="entry-card new-vendor" onSubmit={handleCreateVendor}>
+          {Object.entries({userId:'User ID',name:'Full name',password:'Password'}).map(([key,label]) =>
+            <label key={key}>{label}<input type={key === 'password' ? 'password' : 'text'}
+              autoComplete={key === 'password' ? 'new-password' : 'off'} required className="form-input"
+              value={vendorForm[key]} onChange={e => setVendorForm({...vendorForm,[key]:e.target.value})}/></label>)}
+          <button className="entry-save" disabled={vendorLoading}>{vendorLoading ? 'Creating…' : 'Create vendor'}</button>
+        </form>}
+        {assignedRoutes.length > 0 && <details className="entry-routes">
+          <summary>Routes ({assignedRoutes.length})</summary>
+          <p>{assignedRoutes.map(r => r.name).join(', ')}</p>
+        </details>}
+      </div>
       {/* USB Pendrive Import Modal */}
       <PendriveImportModal
         isOpen={showPendriveModal}

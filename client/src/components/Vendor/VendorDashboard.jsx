@@ -1,3 +1,4 @@
+import StatCard from '../Common/StatCard';
 import { useState, useEffect, useMemo } from 'react';
 import { Link } from 'react-router-dom';
 import { motion } from 'framer-motion';
@@ -6,7 +7,7 @@ import { useAuth } from '../../context/AuthContext';
 import PrintableVendorStatement from './PrintableVendorStatement';
 import api from '../../services/api';
 import {
-  Milk, Scale, Printer, Sun, Moon, Award, Wallet, ArrowUpRight, Sunrise, Sunset
+  Milk, Scale, Printer, Sun, Moon, Wallet, ArrowUpRight, Sunrise
 } from 'lucide-react';
 
 const fmtINR = (val) =>
@@ -18,52 +19,30 @@ const fadeUp = (delay = 0) => ({
   transition: { duration: 0.2, delay },
 });
 
-function StatCard({ iconComponent, label, value, sub, color, delay }) {
-  const IconComponent = iconComponent;
-  return (
-    <motion.div
-      {...fadeUp(delay)}
-      whileHover={{ y: -2, boxShadow: '0 8px 22px rgba(0,0,0,0.06)' }}
-      style={{
-        background: '#ffffff', borderRadius: 16, padding: '18px 20px',
-        border: '1px solid #e2e8f0', boxShadow: '0 2px 10px rgba(0,0,0,0.03)',
-      }}
-    >
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
-        <span style={{ fontSize: '0.7rem', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.6px', color: '#64748b' }}>
-          {label}
-        </span>
-        <div style={{
-          width: 34, height: 34, borderRadius: 10,
-          background: `${color}15`, color,
-          display: 'flex', alignItems: 'center', justifyContent: 'center',
-        }}>
-          <IconComponent size={18} />
-        </div>
-      </div>
-      <div style={{ fontSize: '1.5rem', fontWeight: 800, color: '#0f172a', lineHeight: 1.1 }}>{value}</div>
-      {sub && <div style={{ fontSize: '0.74rem', color: '#64748b', marginTop: 6 }}>{sub}</div>}
-    </motion.div>
-  );
-}
-
 export default function VendorDashboard() {
   const { user } = useAuth();
   const [records, setRecords] = useState([]);
   const [cattleFeeds, setCattleFeeds] = useState([]);
   const [loading, setLoading] = useState(true);
 
+  const [failed, setFailed] = useState(false);
+  const [attempt, retry] = useState(0);
   useEffect(() => {
     if (!user?.id) return;
+    const controller = new AbortController();
+    const options = { signal: controller.signal };
     Promise.all([
-      api.get(`/records/vendor/${user.id}`).catch(() => ({ data: [] })),
-      api.get('/cattle-feed').catch(() => ({ data: [] })),
+      api.get(`/records/vendor/${user.id}`, options),
+      api.get('/cattle-feed', options),
     ]).then(([recRes, feedRes]) => {
-      setRecords(Array.isArray(recRes.data) ? recRes.data : []);
-      setCattleFeeds(Array.isArray(feedRes.data) ? feedRes.data : []);
-      setLoading(false);
-    }).catch(() => setLoading(false));
-  }, [user]);
+      if (controller.signal.aborted) return;
+      if (!Array.isArray(recRes.data) || !Array.isArray(feedRes.data)) throw Error('Invalid records');
+      setRecords(recRes.data);
+      setCattleFeeds(feedRes.data);
+    }).catch(() => { if (!controller.signal.aborted) setFailed(true); })
+      .finally(() => { if (!controller.signal.aborted) setLoading(false); });
+    return () => controller.abort();
+  }, [user?.id, attempt]);
 
   const metrics = useMemo(() => {
     const todayIso = new Date().toISOString().split('T')[0];
@@ -109,6 +88,12 @@ export default function VendorDashboard() {
     };
   }, [records, cattleFeeds]);
 
+  if (loading) return <div className="dairy-notice" role="status">Loading your collections…</div>;
+  if (failed) return <div className="dairy-notice" role="alert">Your collection or deduction records could not be loaded. <button onClick={() => {
+    setFailed(false);
+    setLoading(true);
+    retry(n => n + 1);
+  }}>Try again</button></div>;
   const recentRecords = records.slice(0, 6);
 
   return (
@@ -121,7 +106,7 @@ export default function VendorDashboard() {
               Welcome, {user?.name || 'Vendor'}
             </h2>
             <p style={{ margin: '3px 0 0', fontSize: '0.82rem', color: '#64748b' }}>
-              Vendor ID: <strong>{user?.userId || '—'}</strong> • Strictly Read-Only Account Summary
+              Vendor ID: <strong>{user?.userId || '—'}</strong>
             </p>
           </div>
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
@@ -147,18 +132,18 @@ export default function VendorDashboard() {
         </motion.div>
 
         {/* Stat Cards (Responsive .stat-grid) */}
-        <div className="stat-grid" style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 14, marginBottom: 16 }}>
+        <div className="dairy-metrics" style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 14, marginBottom: 16 }}>
           <StatCard
             iconComponent={Milk}
-            label="Today's Collection"
+            label="Today’s milk"
             value={`${metrics.todayQty.toFixed(2)} L`}
-            sub={`AM: ${metrics.todayAmQty.toFixed(1)} L • PM: ${metrics.todayPmQty.toFixed(1)} L`}
+            sub={`AM ${metrics.todayAmQty.toFixed(2)} L · PM ${metrics.todayPmQty.toFixed(2)} L`}
             color="#16A34A"
             delay={0.02}
           />
           <StatCard
             iconComponent={Sunrise}
-            label="All-Time Milk Supplied"
+            label="Total supplied"
             value={`${metrics.totalLitres.toFixed(2)} L`}
             sub={`${metrics.count} verified deliveries`}
             color="#0284c7"
@@ -166,44 +151,20 @@ export default function VendorDashboard() {
           />
           <StatCard
             iconComponent={Scale}
-            label="Avg Quality & Rate"
+            label="Average FAT / SNF"
             value={`${metrics.avgFat}% / ${metrics.avgSnf}%`}
-            sub={`FAT / SNF • Avg ${fmtINR(metrics.avgRate)}/L`}
+            sub={`Average rate ${fmtINR(metrics.avgRate)}/L`}
             color="#F59E0B"
             delay={0.1}
           />
           <StatCard
             iconComponent={Wallet}
-            label="Estimated Net Balance"
+            label="Estimated balance"
             value={fmtINR(metrics.netPayable)}
             sub={`Gross ${fmtINR(metrics.grossEarnings)} − Feed ${fmtINR(metrics.feedTotal)}`}
             color="#15803D"
             delay={0.14}
           />
-        </div>
-
-        {/* Today Shift Highlight */}
-        <div className="two-col-grid" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 14, marginBottom: 20 }}>
-          <div style={{ background: '#fffbeb', border: '1px solid #fde68a', borderRadius: 14, padding: '14px 18px', display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-              <Sunrise size={20} color="#b45309" />
-              <div>
-                <div style={{ fontSize: '0.72rem', fontWeight: 700, color: '#92400e', textTransform: 'uppercase' }}>Morning Shift Today</div>
-                <div style={{ fontSize: '1.15rem', fontWeight: 800, color: '#78350f' }}>{metrics.todayAmQty.toFixed(2)} L</div>
-              </div>
-            </div>
-            <Award size={18} color="#d97706" />
-          </div>
-          <div style={{ background: '#f0f9ff', border: '1px solid #bae6fd', borderRadius: 14, padding: '14px 18px', display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-              <Sunset size={20} color="#0369a1" />
-              <div>
-                <div style={{ fontSize: '0.72rem', fontWeight: 700, color: '#075985', textTransform: 'uppercase' }}>Evening Shift Today</div>
-                <div style={{ fontSize: '1.15rem', fontWeight: 800, color: '#0c4a6e' }}>{metrics.todayPmQty.toFixed(2)} L</div>
-              </div>
-            </div>
-            <Milk size={18} color="#0284c7" />
-          </div>
         </div>
 
         {/* Recent Collections Preview */}

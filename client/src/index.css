@@ -394,3 +394,34 @@ html {
   .stat-grid > div { padding: 13px !important; overflow-wrap: anywhere; }
   .topbar-mobile h1 { white-space: normal !important; font-size: 1rem !important; }
 }
+
+.dairy-stat, .dairy-notice { min-width:0; background:white; border:1px solid #dce6e2; border-radius:15px; padding:20px; color:#183631 }
+.dairy-stat { display:flex; flex-direction:column; font-variant-numeric:tabular-nums; overflow-wrap:anywhere }
+.dairy-stat > div { display:flex; align-items:center; justify-content:space-between; gap:6px; color:#536762; font-size:13px; font-weight:650 }
+.dairy-stat i { display:grid; place-items:center; width:32px; height:32px; background:color-mix(in srgb,var(--ink) 9%,white); color:var(--ink); border-radius:10px; flex-shrink:0 }
+.dairy-stat strong { font-size:clamp(19px,1.65vw,26px); letter-spacing:-.55px; margin:14px 0 7px; line-height:1.24 }
+.dairy-stat small { color:#596f69; font-size:12px; line-height:1.55 }
+.dairy-metrics:not(.secondary) .dairy-stat:first-child { background:linear-gradient(112deg,#075844,#0b7358); border-color:#075844; color:white }
+.dairy-metrics:not(.secondary) .dairy-stat:first-child :is(div,small,i) { color:#dcfff1 }
+.dairy-metrics:not(.secondary) .dairy-stat:first-child i { background:#ffffff20 }
+.dairy-metrics.secondary { border-radius:14px; background:white; border:1px solid #dce6e2; gap:0!important }
+.secondary .dairy-stat { position:relative; background:none; border:0; padding:16px 20px }
+.secondary .dairy-stat i { display:none }
+.secondary .dairy-stat strong { margin:6px 0 4px; font-size:17px }
+.secondary .dairy-stat + .dairy-stat::before { content:''; position:absolute; top:17px; bottom:17px; left:0; border-left:1px solid #e4ebe7 }
+.period-switch { display:flex; gap:6px; margin-bottom:6px }
+.period-switch button,.dairy-notice button { background:#eff4f3; color:#50655e; border:none; border-radius:7px; cursor:pointer; padding:7px 11px; font-weight:650 }
+.period-switch button[aria-pressed=true],.dairy-notice button { background:#dcf6ea; color:#046344 }
+@media(max-width:1160px) {
+ .dairy-metrics { grid-template-columns:repeat(2,minmax(0,1fr))!important }
+ .secondary .dairy-stat:nth-child(3)::before { display:none }
+}
+@media(max-width:600px) {
+ .dairy-metrics:not(.secondary) { gap:10px!important }
+ .dairy-stat,.secondary .dairy-stat { padding:14px }
+ .dairy-stat > div { font-size:12px; min-height:32px }
+ .dairy-stat i { display:none }
+ .dairy-stat strong { margin:6px 0; font-size:17px }
+ .dairy-stat small { font-size:11px }
+ .secondary .dairy-stat strong { font-size:15px }
+}

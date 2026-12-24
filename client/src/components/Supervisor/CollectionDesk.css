@@ -1,0 +1,58 @@
+.collection-desk { max-width: 760px; margin: clamp(4px,4vh,40px) auto; color:#153730 }
+.entry-card { background:white; border:1px solid #d8e4df; padding:clamp(20px,3vw,38px); border-radius:20px; box-shadow:0 8px 30px #194e3809 }
+.entry-card fieldset { padding:0; margin:0; border:0; min-width:0 }
+.entry-head,.vendor-line,.entry-tools,.entry-shifts,.entry-field,.collection-desk button { display:flex; align-items:center }
+.collection-desk button { font:inherit; font-weight:650; gap:8px; justify-content:center; cursor:pointer; border:0; background:none; color:#107052; min-height:40px; border-radius:9px }
+.collection-desk button:disabled { cursor:default; opacity:.64 }
+.entry-head,.vendor-line { justify-content:space-between; gap:10px }
+.entry-head { border-bottom:1px solid #e5ece9; padding-bottom:24px; margin-bottom:15px; flex-wrap:wrap }
+.entry-head h2 { margin:0 0 5px; letter-spacing:-.8px; font-size:1.55rem }
+.entry-head time,.entry-note,.entry-routes { font-size:13px; color:#596d68 }
+.entry-shifts { border:1px solid #e1ebe6; background:#f4f7f5; padding:4px; border-radius:13px; font-size:14px }
+.entry-shifts button { color:#536964; padding:0 16px }
+.entry-shifts button[aria-pressed=true] { background:white; color:#095842; box-shadow:0 1px 5px #163d3025 }
+.entry-shifts button:first-child[aria-pressed=true] svg { color:#d5820e }
+.entry-shifts button:last-child[aria-pressed=true] svg { color:#5269b5 }
+.entry-card label { font-size:14px; font-weight:650; min-width:0 }
+.entry-card small { font-weight:500; font-size:12px; color:#60736d }
+.vendor-line { min-height:40px; font-size:13px }
+.entry-lookup { position:relative }
+.entry-field { gap:10px; border:1px solid #cfdcd6; border-radius:11px; padding:0 15px; height:54px; color:#567269; background:white; transition:border-color .15s,box-shadow .15s }
+.entry-field:focus-within { border-color:#0b8965; box-shadow:0 0 0 3px #0b896517 }
+.entry-field.chosen { background:#f1faf6; color:#047352 }
+.entry-field input { flex:1; min-width:0; width:100%; padding:0; border:0; outline:none; color:#16372f; font:inherit; font-size:16px; background:none }
+.entry-field input::placeholder { color:#71847d; font-weight:400 }
+.entry-field svg { flex-shrink:0 }
+#vendor-options { position:absolute; top:calc(100% + 5px); z-index:10; width:100%; background:white; border:1px solid #d6e5de; border-radius:12px; box-shadow:0 12px 34px #0d42241c; max-height:min(32vh,238px); overflow:auto; overscroll-behavior:contain; padding:5px }
+#vendor-options [role=option],#vendor-options p { display:flex; justify-content:space-between; align-items:center; padding:11px 13px; min-height:46px; font-size:14px; cursor:pointer; border-radius:8px; overflow-wrap:anywhere }
+#vendor-options small { display:block }
+#vendor-options b { color:#186e55; margin-left:10px }
+#vendor-options :is([role=option]:hover,.highlight,[aria-selected=true]) { background:#e7f6ef }
+.entry-values { display:grid; grid-template-columns:1.2fr 1fr 1fr; gap:16px; margin-top:24px }
+.entry-values .entry-field,.new-vendor input { margin-top:9px }
+.entry-values input { font-size:19px; font-variant-numeric:tabular-nums }
+.entry-note { margin-top:12px; text-align:right }
+.collection-desk .entry-save { background:#087454; height:52px; color:white; width:100%; margin-top:26px; transition:background .18s }
+.collection-desk .entry-save:enabled:hover { background:#045c42 }
+.entry-tools { font-size:14px; justify-content:center; gap:24px; margin:12px 0 }
+.entry-tools button:hover,.vendor-line button:hover { text-decoration:underline }
+.entry-routes { text-align:center; overflow-wrap:anywhere }
+.entry-routes summary { cursor:pointer }
+.entry-feedback { background:#ebf9f2; color:#09634b; font-size:14px; padding:12px; border-radius:8px; overflow-wrap:anywhere }
+.entry-feedback.problem { background:#fff3ee; color:#a13616 }
+.new-vendor label { display:block; margin-top:12px }
+@media (max-width:600px) {
+  .collection-desk { margin:0 auto }
+  .entry-head { gap:16px; padding-bottom:16px; margin-bottom:8px }
+  .entry-head h2 { font-size:1.3rem }
+  .entry-shifts { width:100% }
+  .entry-shifts button { flex:1; padding:0 5px; font-size:13px }
+  .entry-values { grid-template-columns:repeat(2,minmax(0,1fr)); gap:14px; margin-top:16px }
+  .entry-values label:first-child { grid-column:1/-1 }
+  .entry-field { height:48px; padding:0 10px; gap:6px }
+  .entry-field input { font-size:16px }
+  .entry-tools { gap:10px; font-size:13px; flex-wrap:wrap }
+  .entry-note { text-align:left }
+  .collection-desk .entry-save { margin-top:18px }
+  .entry-values small { font-size:11px }
+}
