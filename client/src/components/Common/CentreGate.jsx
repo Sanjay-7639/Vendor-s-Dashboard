@@ -7,6 +7,8 @@ import './centre.css';
 export default function CentreGate({ page: Page, reports, directory, ...props }) {
   const { user } = useAuth();
   const [routes, setRoutes] = useState(null);
+  // Keep the shift when switching centres. Remount the form to discard all member data.
+  const [collectionShift, setCollectionShift] = useState('MORNING');
   const [id, select] = useState('');
   const [attempt, retry] = useState(0);
   useEffect(() => {
@@ -42,6 +44,6 @@ export default function CentreGate({ page: Page, reports, directory, ...props })
         </select>
       </label>
     </div>
-    {createElement(Page, { key: id, routeId: id === 'ALL' ? undefined : id, centreName: selected.label, ...props })}
+    {createElement(Page, { key: id, routeId: id === 'ALL' ? undefined : id, centreName: selected.label, collectionShift, setCollectionShift, ...props })}
   </>;
 }
