@@ -21,4 +21,9 @@ function cycleEnd(start) {
   return date.toISOString().slice(0, 10);
 }
 
-module.exports = { dateRange, cycleEnd };
+const india = new Intl.DateTimeFormat('en-CA', {
+  timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit',
+});
+const istDay = value => india.format(new Date(value));
+
+module.exports = { dateRange, cycleEnd, istDay };
