@@ -1,13 +1,13 @@
 .pasture {
   --sky:#86d6f5; --horizon:#fff3c3; --far:#abcdaa; --hill:#80b687;
   --tree:#347661; --field:#accc65; --grass:#6fa951; --fence:#ffefc9; --window:#733b36;
-  overflow:hidden; border-radius:13px; margin-bottom:18px;
+  position:relative; overflow:hidden; border-radius:13px; margin-bottom:18px;
 }
 .pasture.dusk {
   --sky:#141d51; --horizon:#be91b0; --far:#686498; --hill:#484983;
   --tree:#172950; --field:#375e71; --grass:#24485a; --fence:#a099ae; --window:#ffdf79;
 }
-.pasture svg { display:block; width:100%; height:clamp(88px,15vw,118px) }
+.pasture > svg { display:block; width:100%; height:clamp(88px,15vw,118px) }
 .pasture path,.pasture ellipse,.pasture stop { transition:fill .7s,stop-color .7s,stroke .7s }
 .pasture g { transition:opacity .65s,transform .75s }
 .pasture:not(.dusk) .moonlight,.pasture.dusk .sunlight { opacity:0; transform:translateY(30px) }
@@ -25,3 +25,11 @@
 @keyframes pasture-swish { 35%,55% { transform:rotate(19deg) } }
 @keyframes pasture-drift { from {transform:translateX(-36px)} to {transform:translateX(44px)} }
 @media(prefers-reduced-motion:reduce) { .pasture svg * { animation:none!important; transition:none!important } }
+
+.pasture[data-paused=true] svg * { animation-play-state:paused }
+.collection-desk .pasture-toggle {
+  position:absolute; right:7px; top:7px; width:32px; min-height:32px; padding:0;
+  background:#123629b8; color:white; border:1px solid #ffffff70; border-radius:50%;
+}
+.collection-desk .pasture-toggle:hover { background:#123629 }
+@media(prefers-reduced-motion:reduce) { .collection-desk .pasture-toggle { display:none } }

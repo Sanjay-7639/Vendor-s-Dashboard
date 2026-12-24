@@ -16,11 +16,11 @@ const measurements = [
   ['snf', 'SNF', '%', '8.5'],
 ];
 
-export default function SupervisorDashboard({ routeId }) {
+export default function SupervisorDashboard({ routeId, centreName, collectionShift, setCollectionShift }) {
   const { pathname } = useLocation();
 
   const [vendors, setVendors] = useState([]);
-  const [form, setForm] = useState({ vendorId: '', quantity: '', fat: '', snf: '', shift: 'MORNING' });
+  const [form, setForm] = useState({ vendorId: '', quantity: '', fat: '', snf: '' });
   const [vendorSearch, setVendorSearch] = useState('');
   const [isDropdownOpen, setIsDropdownOpen] = useState(false);
   const [selectedMember, setSelectedMember] = useState(null);
@@ -144,11 +144,11 @@ export default function SupervisorDashboard({ routeId }) {
         quantity: parseFloat(form.quantity),
         fat: parseFloat(form.fat),
         snf: parseFloat(form.snf) || 8.5,
-        shift: form.shift,
+        shift: collectionShift,
       });
       const price = res.data?.totalPrice;
       const amount = price != null && Number.isFinite(Number(price)) ? ' · ₹' + Number(price).toFixed(2) : '';
-      setMessage({ text: 'Saved ' + form.quantity + ' L for ' + vendorLabel(selected) + amount, ok: true });
+      setMessage({ text: 'Saved ' + form.quantity + ' L for ' + vendorLabel(selected) + amount + ' · ' + centreName + ' · ' + collectionShift, ok: true });
       setForm(prev => ({ ...prev, vendorId: '', quantity: '', fat: '', snf: '' }));
       setVendorSearch('');
       setActive(-1);
@@ -166,15 +166,20 @@ export default function SupervisorDashboard({ routeId }) {
       <div className="collection-desk">
         <form onSubmit={handleSubmit} className="entry-card">
           <fieldset disabled={loading}>
-            <ShiftPasture evening={form.shift === 'EVENING'}/>
+            <ShiftPasture evening={collectionShift === 'EVENING'}/>
             <div className="entry-head">
               <div><h2>New collection</h2>
                 <time>{new Date().toLocaleDateString('en-IN', {weekday:'long',day:'numeric',month:'long',year:'numeric',timeZone:'Asia/Kolkata'})}</time>
               </div>
               <div role="group" aria-label="Shift" className="entry-shifts">
                 {['MORNING','EVENING'].map(shift => (
-                  <button type="button" key={shift} aria-pressed={form.shift === shift}
-                    onClick={() => setForm(prev => prev.shift === shift ? prev : { ...prev, shift, quantity:'', fat:'', snf:'' })}>
+                  <button type="button" key={shift} aria-pressed={collectionShift === shift}
+                    onClick={() => {
+                      if (collectionShift === shift) return;
+                      setCollectionShift(shift);
+                      setForm(prev => ({ ...prev, quantity:'', fat:'', snf:'' }));
+                      setMessage({ text: '', ok: true });
+                    }}>
                     {shift === 'MORNING' ? <><Sun size={17}/>Morning</> : <><Moon size={17}/>Evening</>}
                   </button>
                 ))}
@@ -208,11 +213,11 @@ export default function SupervisorDashboard({ routeId }) {
                 {matches.map((v,i) => <div key={v.id} id={'vendor-option-' + i} role="option"
                   aria-selected={selected?.id === v.id} className={i === active ? 'highlight' : ''}
                   onMouseDown={e => e.preventDefault()} onClick={() => choose(v)}>
-                  <span>{v.name}<small>{v.route?.name}</small></span><b>{code(v)}</b>
+                  <span>{v.name}<small>{centreName}</small></span><b>{code(v)}</b>
                 </div>)}
               </div>}
             </div>
-            <DeviceInputs scope={selected ? JSON.stringify([selected.id, form.shift]) : null}
+            <DeviceInputs scope={selected ? JSON.stringify([selected.id, collectionShift]) : null}
               apply={values => setForm(prev => ({ ...prev, ...values }))}/>
             <div className="entry-values">
               {measurements.map(([key,name,unit,placeholder]) =>

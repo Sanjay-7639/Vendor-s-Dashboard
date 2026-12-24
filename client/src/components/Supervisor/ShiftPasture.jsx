@@ -1,4 +1,5 @@
-import { useId } from 'react';
+import { Pause, Play } from 'lucide-react';
+import { useId, useState } from 'react';
 import './pasture.css';
 
 function Cow({ x, y, scale = 1, reverse = false }) {
@@ -21,8 +22,13 @@ function Cow({ x, y, scale = 1, reverse = false }) {
 
 export default function ShiftPasture({ evening }) {
   const id = useId();
-  return <div className={'pasture' + (evening ? ' dusk' : '')} aria-hidden="true">
-    <svg viewBox="0 0 720 120" preserveAspectRatio="xMidYMid slice" focusable="false">
+  const [paused, setPaused] = useState(false);
+  return <div className={'pasture' + (evening ? ' dusk' : '')} data-paused={paused}>
+    <button type="button" className="pasture-toggle" aria-label={paused ? 'Play pasture animation' : 'Pause pasture animation'}
+      onClick={() => setPaused(value => !value)}>
+      {paused ? <Play size={14}/> : <Pause size={14}/>}
+    </button>
+    <svg aria-hidden="true" viewBox="0 0 720 120" preserveAspectRatio="xMidYMid slice" focusable="false">
       <defs>
         <linearGradient id={id} x1="0" y1="0" x2="0" y2="1">
           <stop stopColor="var(--sky)"/><stop offset=".76" stopColor="var(--horizon)"/>

@@ -1,3 +1,4 @@
+const { requireCentre } = require('../utils/centres');
 const express = require('express');
 const router = express.Router();
 const { body } = require('express-validator');
@@ -27,7 +28,11 @@ router.post('/bulk-import-preview', auth, authorize(['ADMIN']), bulkImportPrevie
 router.post('/bulk-import-commit',  auth, authorize(['ADMIN']), bulkImportCommit);
 
 // ─── Vendors ──────────────────────────────────────────────────────────────
-router.get('/',           auth, authorize(['ADMIN', 'SUPERVISOR']), getVendors);
+router.get('/', auth, authorize(['ADMIN', 'SUPERVISOR']), (req, res, next) => {
+  // Only admins can request a consolidated directory for reporting and imports.
+  if (req.user.role === 'ADMIN') return next();
+  return requireCentre(req, res, next);
+}, getVendors);
 router.post('/',          auth, authorize(['ADMIN', 'SUPERVISOR']), vendorBody, createVendor);
 router.put('/:id',        auth, authorize(['ADMIN', 'SUPERVISOR']), updateVendor);
 router.delete('/:id',     auth, authorize(['ADMIN']),               deleteVendor);
