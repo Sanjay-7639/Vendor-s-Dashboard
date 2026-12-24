@@ -44,7 +44,10 @@ export default function CollectionHistory() {
     }
   };
 
-  useEffect(() => { loadAll(); }, [pathname]);
+  useEffect(() => {
+    const timer = setTimeout(loadAll, 0);
+    return () => clearTimeout(timer);
+  }, [pathname]);
 
   const handleDelete = async (id) => {
     if (!confirm('Delete this collection record?')) return;

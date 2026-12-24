@@ -1,3 +1,4 @@
+import { useNavigate } from 'react-router-dom';
 import { useState, useRef, useEffect, useMemo } from 'react';
 import DashboardLayout from '../Layout/DashboardLayout';
 import { getRoutes } from '../../services/routeService';
@@ -10,6 +11,7 @@ import {
 } from 'lucide-react';
 
 export default function BulkBankUpdate() {
+  const navigate = useNavigate();
   const fileInputRef = useRef(null);
   const { toast, showToast } = useToast();
 
@@ -386,7 +388,7 @@ export default function BulkBankUpdate() {
               Re-Check Diff Now
             </button>
             <button
-              onClick={() => { window.location.href = '/admin/vendors'; }}
+              onClick={() => { navigate('/admin/vendors'); }}
               style={{ background: 'white', color: '#052e16', border: '1px solid #bbf7d0', borderRadius: 9, padding: '8px 16px', fontWeight: 700, cursor: 'pointer' }}
             >
               Open Vendor Management

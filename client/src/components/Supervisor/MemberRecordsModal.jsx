@@ -20,13 +20,14 @@ export default function MemberRecordsModal({ vendor, onClose }) {
   const [feedLoading, setFeedLoading] = useState(false);
   const [, setFeedMsg] = useState({ text: '', ok: true });
 
+  const vendorId = vendor?.id;
   const loadAllMemberData = useCallback(async () => {
-    if (!vendor?.id) return;
+    if (!vendorId) return;
     setLoading(true);
     try {
       const [recRes, feedRes] = await Promise.all([
-        api.get(`/records?vendorId=${vendor.id}`),
-        api.get(`/cattle-feed?vendorId=${vendor.id}`).catch(() => ({ data: [] }))
+        api.get(`/records?vendorId=${vendorId}`),
+        api.get(`/cattle-feed?vendorId=${vendorId}`).catch(() => ({ data: [] }))
       ]);
       setRecords(Array.isArray(recRes.data) ? recRes.data : []);
       setCattleFeeds(Array.isArray(feedRes.data) ? feedRes.data : []);
@@ -37,10 +38,11 @@ export default function MemberRecordsModal({ vendor, onClose }) {
     } finally {
       setLoading(false);
     }
-  }, [vendor?.id]);
+  }, [vendorId]);
 
   useEffect(() => {
-    loadAllMemberData();
+    const timer = setTimeout(loadAllMemberData, 0);
+    return () => clearTimeout(timer);
   }, [loadAllMemberData]);
 
   const handleCreateFeed = async (e) => {

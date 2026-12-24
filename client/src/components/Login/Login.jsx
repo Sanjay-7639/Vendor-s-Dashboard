@@ -4,15 +4,9 @@ import { useNavigate } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import { login as apiLogin } from '../../services/authService';
 import {
-  Milk, User, Lock, Eye, EyeOff, Sparkles, ShieldCheck,
+  Milk, User, Lock, Eye, EyeOff, ShieldCheck,
   ArrowRight, CheckCircle2, AlertCircle
 } from 'lucide-react';
-
-const ROLE_PRESETS = [
-  { role: 'ADMIN', label: 'Admin', userId: 'admin01', pass: 'password123', color: '#34d399', bg: 'rgba(52, 211, 153, 0.15)' },
-  { role: 'SUPERVISOR', label: 'Supervisor', userId: 'sup01', pass: 'password123', color: '#38bdf8', bg: 'rgba(56, 189, 248, 0.15)' },
-  { role: 'VENDOR', label: 'Vendor', userId: 'vend01', pass: 'password123', color: '#fbbf24', bg: 'rgba(251, 191, 36, 0.15)' },
-];
 
 const FEATURES = [
   'Real-time Fat & SNF Rate Calculation',
@@ -26,17 +20,9 @@ const Login = () => {
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
-  const [selectedPreset, setSelectedPreset] = useState(null);
 
   const { login } = useAuth();
   const navigate = useNavigate();
-
-  const handleApplyPreset = (preset) => {
-    setSelectedPreset(preset.role);
-    setUserId(preset.userId);
-    setPassword(preset.pass);
-    setError('');
-  };
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -215,7 +201,7 @@ const Login = () => {
           </div>
         </div>
 
-        {/* Right Side — Login Form & Quick Presets */}
+        {/* Right Side — Login Form */}
         <div style={{ padding: '48px 40px', display: 'flex', flexDirection: 'column', justifyContent: 'center' }}>
           
           <div style={{ marginBottom: '24px' }}>
@@ -223,41 +209,8 @@ const Login = () => {
               Sign In to Account
             </h3>
             <p style={{ color: 'rgba(255,255,255,0.45)', fontSize: '0.85rem', margin: '4px 0 0' }}>
-              Select a demo role preset or enter credentials
+              Enter your dairy account details
             </p>
-          </div>
-
-          {/* Preset Buttons */}
-          <div style={{ marginBottom: '24px' }}>
-            <div style={{ fontSize: '0.72rem', fontWeight: 700, color: 'rgba(255,255,255,0.5)', textTransform: 'uppercase', letterSpacing: '0.8px', marginBottom: '8px', display: 'flex', alignItems: 'center', gap: '6px' }}>
-              <Sparkles size={12} color="#34d399" /> 1-Click Demo Login Presets
-            </div>
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '8px' }}>
-              {ROLE_PRESETS.map((p) => {
-                const active = selectedPreset === p.role;
-                return (
-                  <button
-                    key={p.role}
-                    type="button"
-                    onClick={() => handleApplyPreset(p)}
-                    style={{
-                      padding: '8px 10px',
-                      borderRadius: '10px',
-                      background: active ? p.bg : 'rgba(255,255,255,0.05)',
-                      border: active ? `1.5px solid ${p.color}` : '1px solid rgba(255,255,255,0.08)',
-                      color: active ? p.color : 'rgba(255,255,255,0.7)',
-                      fontSize: '0.78rem',
-                      fontWeight: 700,
-                      cursor: 'pointer',
-                      transition: 'all 0.2s ease',
-                      textAlign: 'center',
-                    }}
-                  >
-                    {p.label}
-                  </button>
-                );
-              })}
-            </div>
           </div>
 
           {/* Form */}

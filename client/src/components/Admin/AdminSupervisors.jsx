@@ -101,7 +101,7 @@ export default function AdminSupervisors() {
       <Toast toast={toast} />
 
       {/* Header */}
-      <motion.div {...fadeUp(0)} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 24 }}>
+      <motion.div {...fadeUp(0)} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 12, marginBottom: 24 }}>
         <input type="text" placeholder="🔍  Search supervisors..." value={search} onChange={e => setSearch(e.target.value)}
           style={{ padding: '10px 16px', border: '1.5px solid #dcfce7', borderRadius: 12, fontSize: '0.875rem', outline: 'none', width: 280, fontFamily: 'inherit', background: 'white' }} />
         <motion.button whileHover={{ scale: 1.03 }} whileTap={{ scale: 0.97 }}
@@ -134,7 +134,7 @@ export default function AdminSupervisors() {
                 {search ? 'No supervisors match your search.' : 'No supervisors yet.'}
               </td></tr>
             ) : filtered.map((s, i) => (
-              <motion.tr key={s.id} initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ delay: i * 0.04 }}
+              <motion.tr key={s.id} initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ delay: Math.min(i, 6) * 0.02 }}
                 style={{ borderBottom: '1px solid #f0fdf4' }}
                 onMouseEnter={e => e.currentTarget.style.background = '#f0fdf4'}
                 onMouseLeave={e => e.currentTarget.style.background = 'transparent'}>

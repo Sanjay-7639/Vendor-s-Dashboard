@@ -14,6 +14,8 @@ const fadeUp = (d = 0) => ({
   transition: { type: 'spring', stiffness: 320, damping: 28, delay: d }
 });
 
+function EmbeddedContent({ children }) { return children; }
+
 export default function McuImport({ embedded = false }) {
   const fileInputRef = useRef(null);
 
@@ -204,7 +206,7 @@ export default function McuImport({ embedded = false }) {
     return true;
   }) || [];
 
-  const Wrapper = embedded ? ({ children }) => <>{children}</> : DashboardLayout;
+  const Wrapper = embedded ? EmbeddedContent : DashboardLayout;
 
   return (
     <Wrapper title="Universal DPU File Import">

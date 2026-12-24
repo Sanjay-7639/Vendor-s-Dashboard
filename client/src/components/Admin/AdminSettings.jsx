@@ -156,7 +156,7 @@ export default function AdminSettings() {
     <DashboardLayout title="System Settings">
       <Toast toast={toast} />
 
-      <div style={{ display: 'flex', gap: 24, alignItems: 'flex-start' }}>
+      <div className="settings-panel" style={{ display: 'flex', gap: 24, alignItems: 'flex-start' }}>
         {/* Tab Sidebar */}
         <motion.div {...fadeUp(0)} style={{ width: 220, background: 'white', borderRadius: 18, border: '1px solid #e2e8f0', overflow: 'hidden', flexShrink: 0, boxShadow: '0 2px 8px rgba(0,0,0,0.04)' }}>
           {TABS.map(tab => (
@@ -176,9 +176,9 @@ export default function AdminSettings() {
         </motion.div>
 
         {/* Settings Panel */}
-        <motion.div {...fadeUp(0.1)} style={{ flex: 1 }}>
+        <motion.div {...fadeUp(0.1)} style={{ flex: 1, minWidth: 0 }}>
           <div style={{ background: 'white', borderRadius: 18, border: '1px solid #e2e8f0', boxShadow: '0 2px 8px rgba(0,0,0,0.04)', overflow: 'hidden' }}>
-            <div style={{ padding: '20px 28px', borderBottom: '1px solid #f1f5f9', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+            <div style={{ flexWrap: 'wrap', gap:12, padding: '20px 28px', borderBottom: '1px solid #f1f5f9', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
               <div>
                 <h3 style={{ margin: 0, fontWeight: 800, color: '#0f172a', fontSize: '1.05rem' }}>
                   {TABS.find(t => t.key === activeTab)?.icon} {TABS.find(t => t.key === activeTab)?.label} Settings
@@ -195,7 +195,7 @@ export default function AdminSettings() {
               {loadingTab ? (
                 <div style={{ textAlign: 'center', padding: '60px 0', color: '#94a3b8' }}>⏳ Loading settings…</div>
               ) : (
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 20 }}>
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 220px), 1fr))', gap: 20 }}>
                   {fields.map(field => (
                     <SettingsField key={field.key} field={field} value={values[field.key]} onChange={val => setValues(v => ({ ...v, [field.key]: val }))} />
                   ))}

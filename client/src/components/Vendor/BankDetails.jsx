@@ -86,38 +86,43 @@ export default function BankDetails() {
   useEffect(() => {
     const rawIfsc = form.ifscCode.trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
 
-    if (!rawIfsc) {
-      setIfscStatus('idle');
-      setIfscMessage('');
-      return;
-    }
+    let cancelled = false;
+    // Cancel validation and pending lookups when the code changes.
+    const check = async () => {
+      if (!rawIfsc) {
+        setIfscStatus('idle');
+        setIfscMessage('');
+        return;
+      }
 
-    if (rawIfsc.length < 11) {
-      setIfscStatus('idle');
-      setIfscMessage(`Enter 11-digit IFSC code (${rawIfsc.length}/11)`);
-      return;
-    }
+      if (rawIfsc.length < 11) {
+        setIfscStatus('idle');
+        setIfscMessage(`Enter 11-digit IFSC code (${rawIfsc.length}/11)`);
+        return;
+      }
 
-    if (!/^[A-Z]{4}[0O][A-Z0-9]{6}$/.test(rawIfsc)) {
-      setIfscStatus('invalid');
-      setIfscMessage('Invalid IFSC Code format (e.g. SBIN0005943)');
-      setRectifiedInfo(null);
-      return;
-    }
+      if (!/^[A-Z]{4}[0O][A-Z0-9]{6}$/.test(rawIfsc)) {
+        setIfscStatus('invalid');
+        setIfscMessage('Invalid IFSC Code format (e.g. SBIN0005943)');
+        setRectifiedInfo(null);
+        return;
+      }
 
-    if (skipAutoRectifyCode && rawIfsc === skipAutoRectifyCode) {
-      setIfscStatus(IFSC_FORMAT_REGEX.test(rawIfsc) ? 'valid' : 'invalid');
-      setIfscMessage(IFSC_FORMAT_REGEX.test(rawIfsc) ? 'Keeping entered IFSC' : `Reverted to "${rawIfsc}"`);
-      return;
-    }
+      if (skipAutoRectifyCode && rawIfsc === skipAutoRectifyCode) {
+        setIfscStatus(IFSC_FORMAT_REGEX.test(rawIfsc) ? 'valid' : 'invalid');
+        setIfscMessage(IFSC_FORMAT_REGEX.test(rawIfsc) ? 'Keeping entered IFSC' : `Reverted to "${rawIfsc}"`);
+        return;
+      }
 
-    // Initiate 500ms debounce lookup
-    setIfscStatus('checking');
-    setIfscMessage('Checking IFSC...');
+      // Initiate 500ms debounce lookup
+      setIfscStatus('checking');
+      setIfscMessage('Checking IFSC...');
 
-    const timer = setTimeout(async () => {
+      await new Promise(resolve => setTimeout(resolve, 500));
+      if (cancelled) return;
       try {
         const res = await verifyIfsc(rawIfsc);
+        if (cancelled) return;
         const data = res.data;
         if (data.valid) {
           setForm(prev => {
@@ -149,14 +154,15 @@ export default function BankDetails() {
           setForm(prev => ({ ...prev, bankName: '', branch: '', district: '', state: '' }));
         }
       } catch (err) {
+        if (cancelled) return;
         setIfscStatus('invalid');
         const errMsg = err.response?.data?.message || 'Invalid IFSC Code';
         setIfscMessage(errMsg);
         setForm(prev => ({ ...prev, bankName: '', branch: '', district: '', state: '' }));
       }
-    }, 500);
-
-    return () => clearTimeout(timer);
+    };
+    queueMicrotask(() => { if (!cancelled) check(); });
+    return () => { cancelled = true; };
   }, [form.ifscCode, skipAutoRectifyCode]);
 
   const handleRevertRectification = () => {

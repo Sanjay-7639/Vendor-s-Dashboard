@@ -1,4 +1,5 @@
-import { useState, useEffect, useCallback, useMemo } from 'react';
+import { createPortal, flushSync } from 'react-dom';
+import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { motion } from 'framer-motion';
 import {
   FileSpreadsheet, Printer, Search, RefreshCw, Calendar, Users,
@@ -34,7 +35,7 @@ const getDefaultDates = () => {
   const now = new Date();
   const yyyy = now.getFullYear();
   const mm = String(now.getMonth() + 1).padStart(2, '0');
-  const today = now.toISOString().split('T')[0];
+  const today = [yyyy, mm, String(now.getDate()).padStart(2, '0')].join('-');
   const day = now.getDate();
   const cycleStartDay = day <= 10 ? '01' : day <= 20 ? '11' : '21';
   return {
@@ -48,7 +49,7 @@ const getDefaultDates = () => {
 
 export default function AdminReports({ defaultTab = 'shift' }) {
   const { toast, showToast } = useToast();
-  const defaults = useMemo(getDefaultDates, []);
+  const defaults = useMemo(() => getDefaultDates(), []);
 
   const [activeTab, setActiveTab] = useState(defaultTab);
   const [date, setDate] = useState(defaults.today);
@@ -66,25 +67,36 @@ export default function AdminReports({ defaultTab = 'shift' }) {
   const [sortAsc, setSortAsc] = useState(true);
   const [page, setPage] = useState(1);
   const PAGE_SIZE = 25;
-
+  const [printing, setPrinting] = useState(false);
   useEffect(() => {
-    setActiveTab(defaultTab);
-    setPage(1);
-  }, [defaultTab]);
+    const prepare = () => flushSync(() => setPrinting(true));
+    const reset = () => setPrinting(false);
+    window.addEventListener('beforeprint', prepare);
+    window.addEventListener('afterprint', reset);
+    return () => {
+      window.removeEventListener('beforeprint', prepare);
+      window.removeEventListener('afterprint', reset);
+    };
+  }, []);
 
+  // The vendor directory is only needed for the ledger.
+  const needsDirectory = activeTab === 'vendor' && !vendors.length;
   useEffect(() => {
-    getVendors()
-      .then((res) => {
-        const list = Array.isArray(res.data) ? res.data : [];
-        setVendors(list);
-        if (list.length > 0 && !selectedVendorId) {
-          setSelectedVendorId(list[0].id);
-        }
-      })
-      .catch(() => {});
-  }, [selectedVendorId]);
+    if (!needsDirectory) return;
+    let current = true;
+    getVendors().then(({ data }) => {
+      if (!current || !Array.isArray(data)) return;
+      setVendors(data);
+      setSelectedVendorId(id => id || data[0]?.id || '');
+    }).catch(() => { if (current) showToast('Unable to load vendors', 'error'); });
+    return () => { current = false; };
+  }, [needsDirectory, showToast]);
 
+  const request = useRef(null);
   const fetchReport = useCallback(async () => {
+    const id = Symbol('report');
+    request.current = id;
+    setReportData(null);
     setLoading(true);
     setPage(1);
     try {
@@ -122,17 +134,22 @@ export default function AdminReports({ defaultTab = 'shift' }) {
         default:
           res = { data: null };
       }
-      setReportData(res.data);
+      if (id === request.current) setReportData(res.data);
     } catch (err) {
+      if (id !== request.current) return;
       showToast(err.response?.data?.message || 'Error loading report', 'error');
       setReportData(null);
     } finally {
-      setLoading(false);
+      if (id === request.current) setLoading(false);
     }
-  }, [activeTab, date, shift, startDate, endDate, year, month, selectedVendorId, showToast]);
+  }, [activeTab, date, shift, startDate, endDate, year, month, selectedVendorId, showToast, setPage, setReportData, setLoading]);
 
   useEffect(() => {
-    fetchReport();
+    const timer = setTimeout(fetchReport, 0);
+    return () => {
+      clearTimeout(timer);
+      request.current = null;
+    };
   }, [fetchReport]);
 
   // Normalize tabular rows + summary KPIs across report shapes
@@ -359,6 +376,13 @@ export default function AdminReports({ defaultTab = 'shift' }) {
     <DashboardLayout title={activeTab === '10day' ? 'Payments & 10-Day Settlements' : 'Reports Center'}>
       <Toast toast={toast} />
 
+      {printing && createPortal(<div className="print-only">
+        <h1>{TABS.find(tab => tab.id === activeTab)?.label}</h1>
+        <table className="data-table">
+          <thead><tr>{columns.map(col => <th key={col}>{col}</th>)}</tr></thead>
+          <tbody>{filteredRows.map(row => <tr key={row.id}>{row.cells.map((cell,i) => <td key={i}>{cell}</td>)}</tr>)}</tbody>
+        </table>
+      </div>, document.body)}
       {/* Horizontal Tab Selector */}
       <div style={{
         display: 'flex', gap: 6, flexWrap: 'wrap', marginBottom: 18,
@@ -528,7 +552,7 @@ export default function AdminReports({ defaultTab = 'shift' }) {
           </button>
           <button
             type="button"
-            onClick={() => window.print()}
+            disabled={loading || !filteredRows.length} onClick={() => window.print()}
             style={{
               padding: '9px 14px', borderRadius: 10, border: '1px solid #cbd5e1',
               background: 'white', color: '#0f172a', fontWeight: 700, fontSize: '0.8rem',
@@ -621,7 +645,7 @@ export default function AdminReports({ defaultTab = 'shift' }) {
             <div style={{ display: 'flex', gap: 6 }}>
               <button
                 type="button"
-                disabled={page <= 1}
+                aria-label="Previous page" disabled={page <= 1}
                 onClick={() => setPage((p) => Math.max(1, p - 1))}
                 style={{ padding: '6px 10px', borderRadius: 8, border: '1px solid #e2e8f0', background: 'white', cursor: page <= 1 ? 'not-allowed' : 'pointer' }}
               >
@@ -629,7 +653,7 @@ export default function AdminReports({ defaultTab = 'shift' }) {
               </button>
               <button
                 type="button"
-                disabled={page >= totalPages}
+                aria-label="Next page" disabled={page >= totalPages}
                 onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
                 style={{ padding: '6px 10px', borderRadius: 8, border: '1px solid #e2e8f0', background: 'white', cursor: page >= totalPages ? 'not-allowed' : 'pointer' }}
               >

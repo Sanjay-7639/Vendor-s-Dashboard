@@ -64,7 +64,8 @@ export default function SupervisorDashboard() {
   };
 
   useEffect(() => {
-    loadVendors();
+    const timer = setTimeout(loadVendors, 0);
+    return () => clearTimeout(timer);
   }, [pathname]); // eslint-disable-line
 
   // Close dropdown on click outside
@@ -150,8 +151,8 @@ export default function SupervisorDashboard() {
   });
 
   return (
-    <DashboardLayout title="Supervisor Dashboard">
-      <div style={{ display: 'grid', gridTemplateColumns: '1.2fr 0.8fr', gap: 24 }}>
+    <DashboardLayout title={user?.role === 'ADMIN' ? 'Milk collection entry' : 'Collection desk'}>
+      <div className="two-col-grid" style={{ display: 'grid', gridTemplateColumns: 'minmax(0,1.2fr) minmax(0,0.8fr)', gap: 24 }}>
 
         {/* Entry Form Card */}
         <motion.div
